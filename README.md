@@ -1,0 +1,158 @@
+# BDArmory Procedural Armour Panels
+
+An add-on for BDArmory (Continued) that adds two free-form armour panels and a mesh armour part. They appear in the
+editor under BDArmory's Armor category and under Structural.
+
+## BD Freeform Armor Panel
+This is the standard BDArmory panel with its size limits taken off and wing controls added:
+
+* **Span, Root width, Tip width, Tip offset (sweep)** work like procedural wings. Each one goes
+  from 0.01 m to 32 m, where the stock panel's sliders go from 0.1 m to 16 m. A tip width or
+  root width of 0 makes a triangle.
+* **Flip shape** mirrors the panel. Use it when one panel of a mirror-symmetry pair comes out
+  backwards. It only affects the panel you click.
+* **Edit shape** lets you move any of the four corners, or any of the four edges, on its own.
+
+## BD N-gon Armor Panel
+* **Sides** (3–48), **Width**, **Length** and **Rotation**. Use 32 or more sides for a disc.
+* **Edit shape** lets you move any vertex or any edge on its own.
+
+## Sliders
+The size and offset sliders are stepped on a log scale. Each notch to the right is a bigger value,
+and the step grows with the value. Within each decade the steps go 1.0–1.9 by 0.1, then 2.0–4.8
+by 0.2, then 5.0–9.5 by 0.5. So a 0.01–32 m slider reads 0.01, 0.011 … 0.1, 0.11 … 1, 1.1 … 10, 11 … 32,
+and the signed sliders (tip offset, vertex offsets) mirror that around 0. Turn on KSP's # (numeric)
+slider mode to type an exact value instead.
+
+## Edit shape (both panels)
+Turn **Edit shape** on. The panels then work the same way as the mesh armour:
+* Every corner has a handle (yellow) and every edge has one at its midpoint (cyan). **Hovering** only
+  brightens a handle.
+* **Press and drag** a handle to select it and move it in one motion. An edge handle selects both of
+  its corners. Pressing a handle that's already selected drags the whole selection.
+* **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
+  **Clicking away** clears the selection.
+* **Arrows:** red X and blue Z arrows plus a white centre handle sit on the selection. The panels are
+  flat, so there's no Y arrow. Drag an arrow to move along that axis, or the centre to move freely
+  across the panel. Only one set of arrows exists at a time, across all armour parts.
+* While dragging, **Alt** gives 1/10 speed, **Ctrl** a 5 cm grid and **Shift** no snapping at all.
+  Without Shift, dragged corners snap to the vertices of other armour panels and mesh armour on the
+  craft, using the closest point on this panel's plane, and a green marker shows the snap.
+  Right-click or Esc cancels a drag.
+* If a move would make two edges cross, the drag stops at the last valid position.
+* The PAW still has **Select**, **Move** (vertex/edge), **Offset X / Z** (vertex mode) or
+  **Push out / Slide** (edge mode) for exact values. **Reset selected** and **Reset whole shape**
+  undo your moves.
+
+The main sliders keep working after you've moved vertices, because the moves are stored as offsets on
+top of them. Concave shapes such as stars, notches and L-shapes work, and their hitboxes follow the cut-outs.
+A slider edit that would make two edges cross is undone, and a message explains why.
+
+## BD Mesh Armor
+Armour you model yourself, like edit mode in Blender, all in one part. Turn on **Edit mesh** in its
+right-click menu:
+
+* **Vertices** have yellow handles, and **every edge** has a cyan handle at its midpoint.
+* **Hovering** a handle only makes it brighter. It never selects anything or moves the arrows.
+* **Press and drag:** pressing on a vertex or edge handle selects it and starts dragging it straight
+  away, in one motion. Pressing on a handle that's already part of the selection drags the whole
+  selection. A press without moving just selects.
+* **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
+* **Clicking away**, anywhere that isn't a handle, an arrow or the UI, clears the selection and hides the arrows.
+* The **three axis arrows** (red X, green Y, blue Z) and the white centre handle sit on the selection.
+  Only one set exists at a time, on the mesh part you last pressed. Faces, extrude, merge, delete and
+  the X/Y/Z fields work on the selection.
+* **Dragging an arrow** moves the selection along that axis.
+  * Movement is continuous, with no steps, down to fractions of a millimetre.
+  * Hold **Alt** for 1/10 speed, **Ctrl** for a 5 cm grid and **Shift** for no snapping at all.
+  * Near another vertex it slides to the point on the axis closest to it (green marker). Hold **Shift**
+    to stop that.
+  * Press right-click or Esc to cancel a drag.
+* **Centre handle (white)** where the arrows meet: drag it to move the selection freely across the
+  screen plane. Alt, Ctrl and Shift work as they do on the arrows. Near another vertex, the closest
+  selected vertex snaps exactly onto it.
+* **Selection X / Y / Z** fields show where the selection is. Slide them, or turn on KSP's # numeric
+  mode and type exact coordinates. The selection moves by the difference.
+* **Keys** work with the cursor over the 3D view:
+  * **N** adds a vertex under the cursor. It snaps to a nearby vertex, otherwise it lands on the surface
+    under the cursor, otherwise on a plane through the selection that faces the camera.
+  * **F** makes a face from the selected vertices, in click order. If that order would cross itself,
+    the vertices are sorted around their centre.
+  * **E** extrudes: it copies the selection and joins selected edges to the copies with new faces.
+    Then drag an arrow to pull it out.
+  * **M** merges the selected vertices.
+  * **Delete** removes them along with their faces.
+  The same actions are buttons in the menu, plus **Delete faces only**, **Select all** and **Select none**.
+* The faces become one continuous plate of the BDArmory armour thickness, like Blender's Solidify
+  with even thickness. Every vertex is pushed out along the average of the faces around it, so folds
+  and joins between faces have no gaps. The plate stays the full thickness where faces meet at an
+  angle, and side walls only go on open edges. Faces can sit at any angle and don't have to be flat,
+  and with **Hitbox** on Exact every triangle gets its own hitbox. BDArmory sees one panel whose area is the sum of the faces, so the whole mesh shares one
+  thickness and one material.
+* **Ctrl+Z** undoes the last mesh edit if that was the last thing you did: a finished drag, a new
+  vertex, a face, extrude, merge, delete or a typed coordinate. Press it again to step back through
+  earlier mesh edits. If the last thing was a normal KSP action, such as attaching, moving or deleting
+  a part, or once there are no mesh edits left, Ctrl+Z is KSP's normal undo.
+* **Symmetry:** edits copy to symmetry counterparts. With radial symmetry the counterparts get the
+  same shape. With mirror symmetry each vertex is reflected across the mirror plane, so the other side
+  is a true mirror image. You can edit either side.
+* Limits: up to 1024 vertices, within ±32 m of the part's origin. Both are set in `MeshArmor.cfg`.
+* If another mod (EditorExtensions, say) also uses N, F, E or M, use the menu buttons instead.
+
+## Mesh armour hitboxes
+**Hitbox** in a mesh panel's right-click menu sets what shots hit. The panel looks the same with all of them.
+* **Exact**: one hitbox per flat patch, so nearly one per triangle on curved shapes. Tens of thousands of them on one
+  craft can hang the game at launch.
+* **Simple**: at most the number you pick (1 to 32), wrapped around chunks of the mesh.
+* **Flat**: one flat plate through the middle of the mesh, as thick as the armour. The panel is physicsless: it has no
+  rigidbody or joint, its mass is carried by the part it's on, and it doesn't float. A craft's root part always gets
+  physics. BDArmory ignores the target's own speed when a bullet hits a physicsless part.
+
+**Use this hitbox on all mesh panels** copies the choice to every mesh panel on the craft.
+
+To turn an OBJ or STL model into mesh armour, use the separate **SlopForge** mod.
+
+## Draggers
+Handles, arrows and wireframes are drawn on top of everything, so you can always see them through
+the armour. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
+and pressing it again (**Show all draggers**) brings them back. The sliders keep working while
+they're hidden. You can change the hotkey in `Settings.cfg`.
+
+## Paints (TURD / TexturesUnlimited)
+If TexturesUnlimited and TURD are installed, all three parts get the same paints TURD gives BDArmory's
+own procedural panels:
+* Light Gray Steel and Carrier Deck.
+* TURD's "Bob Ross" recolour paints: Plain, Camo, Digital Camo, Dazzle, Deck and Stained Glass, with
+  the recolour GUI for your own colours.
+
+The patch is in `Patches/TURD_BobRoss.cfg` and reuses TURD's texture sets. Without TURD the parts keep
+the plain BDArmory variants.
+
+## How it fits with BDArmory
+Armour thickness, armour material and hull material use BDArmory's own sliders. The panel's
+thickness follows the armour thickness, and the mod passes BDArmory the panel's real surface area.
+Mass, cost and the maximum armour thickness therefore follow the shape. Both panels support symmetry.
+On the freeform panel, the root and tip nodes stay centred on the root and tip edges, and a part
+attached to the tip moves along with it.
+
+## Requirements
+* KSP 1.12.x
+* A recent BDArmory (Continued). Any version that includes BD_PanelArmor will do, since this mod
+  uses its armour system and panel textures.
+* ModuleManager (BDArmory already needs it)
+
+## Build
+Either `dotnet build` in `Source`, or `build.sh` (needs `mcs`):
+```
+MANAGED=<KSP>/KSP_x64_Data/Managed BDA=<KSP>/GameData/BDArmory/Plugins/BDArmory.dll ./build.sh
+```
+Both put `BDArmoryProcPanels.dll` in `GameData/BDArmoryProcPanels/Plugins/`. Close KSP before replacing it.
+
+## Install
+Copy `GameData/BDArmoryProcPanels` into your KSP `GameData` folder, next to `BDArmory`.
+
+## Notes
+* Both part names contain "armor", because BDArmory only treats a part as an armour panel when its
+  name does. If you rename the parts, keep "armor" in the name.
+* You can change `maxSize`, `minSize`, `maxSides`, `dragSnap` (m), `handlePickPixels` and `vertexSnapPixels` in the part .cfg files. Keep `maxSides` at 60
+  or below so convex shapes stay under Unity's 255-triangle limit for a single collider.

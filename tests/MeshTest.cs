@@ -1,0 +1,67 @@
+using System; using System.Collections.Generic; using UnityEngine; using BDArmoryProcPanels;
+static class MeshTest {
+ static int fails=0; static void Check(bool ok,string w){ if(!ok){fails++;Console.WriteLine("FAIL: "+w);} else Console.WriteLine("ok   "+w);}
+ static bool Near(float a,float b,float e=1e-4f){return Math.Abs(a-b)<e;}
+ static int BadWinding(MeshData md){ int bad=0; for(int i=0;i<md.t.Count;i+=3){ var a=md.v[md.t[i]]; var b=md.v[md.t[i+1]]; var c=md.v[md.t[i+2]]; if(Vector3.Dot(Vector3.Cross(b-a,c-a), md.n[md.t[i]])<=0) bad++; } return bad; }
+ static List<Vector3> Sq(){ return new List<Vector3>{ new Vector3(-0.5f,0,-0.5f), new Vector3(0.5f,0,-0.5f), new Vector3(0.5f,0,0.5f), new Vector3(-0.5f,0,0.5f) }; }
+ static void Main(){
+  var v=Sq(); var f=new List<List<int>>{ new List<int>{0,1,2,3} };
+  // serialisation
+  var v2=MeshGeometry.ParseVerts(MeshGeometry.FormatVerts(new List<Vector3>{ new Vector3(0.00012f,-3.5f,1e-5f) }));
+  Check(v2.Count==1 && Near(v2[0].x,0.00012f,1e-6f) && Near(v2[0].y,-3.5f) && Near(v2[0].z,0.00001f,1e-6f), "vertex coordinates keep sub-millimetre precision through save/load");
+  Check(MeshGeometry.FormatFaces(MeshGeometry.ParseFaces("0 1 2 3;1 2 9;4 4 5", 4))=="0 1 2 3", "bad faces (out-of-range or too few corners) are dropped on load");
+  // flat face
+  var md=new MeshData(); var tris=new List<Vector3[]>();
+  MeshGeometry.AppendFace(md, v, 0.025f, 1, 0.002f, tris);
+  Check(Near(MeshGeometry.FaceArea(v),1) && tris.Count==2 && BadWinding(md)==0, "flat square: area 1, 2 collider triangles, all faces wound correctly");
+  // tilted 45 degrees
+  float c=(float)Math.Cos(Math.PI/4), s=(float)Math.Sin(Math.PI/4);
+  var tilt=new List<Vector3>(); foreach(var p in v) tilt.Add(new Vector3(p.x, p.z*s, p.z*c));
+  md=new MeshData(); tris.Clear(); MeshGeometry.AppendFace(md, tilt, 0.025f, 1, 0.002f, tris);
+  Vector3 o,U,V,N; MeshGeometry.FaceFrame(tilt,out o,out U,out V,out N);
+  Check(Near(MeshGeometry.FaceArea(tilt),1) && Near(Math.Abs(N.y),c) && BadWinding(md)==0, "face tilted 45 degrees: same area, normal tilted, winding correct");
+  // thickness really is along the normal
+  float minD=float.MaxValue,maxD=float.MinValue; foreach(var p in md.v){ float d=Vector3.Dot(p-o,N); minD=Math.Min(minD,d); maxD=Math.Max(maxD,d);} 
+  Check(Near(maxD-minD,0.025f) && Near(maxD,0.0125f), "plate is 25 mm thick, centred on the face, along its normal");
+  // bent quad
+  var bent=Sq(); bent[2]=new Vector3(0.5f,0.3f,0.5f);
+  md=new MeshData(); tris.Clear(); MeshGeometry.AppendFace(md, bent, 0.025f, 1, 0.002f, tris);
+  Check(tris.Count==2 && BadWinding(md)==0, "bent quad is split into 2 triangle plates");
+  // face ordering
+  var ord=MeshGeometry.OrderFace(v, new List<int>{0,2,1,3});
+  var pts=new List<Vector3>(); foreach(int i in ord) pts.Add(v[i]);
+  Check(Near(MeshGeometry.FaceArea(pts),1), "vertices clicked in a crossing order still make a proper face");
+  var kept=MeshGeometry.OrderFace(v, new List<int>{3,2,1,0});
+  Check(kept[0]==3 && kept[1]==2, "a valid click order is kept as is");
+  // extrude an edge
+  var ev=Sq(); var ef=new List<List<int>>{ new List<int>{0,1,2,3} };
+  var fresh=MeshGeometry.Extrude(ev, ef, new List<int>{0,1});
+  Check(ev.Count==6 && ef.Count==2 && fresh.Count==2 && new HashSet<int>(ef[1]).SetEquals(new[]{0,1,4,5}), "extrude edge 0-1: 2 new vertices and a joining quad");
+  var fresh2=MeshGeometry.Extrude(ev, ef, new List<int>{2});
+  Check(ev.Count==7 && ef.Count==2, "extrude a lone vertex: copies it, no face");
+  // merge
+  var mv=Sq(); var mf=new List<List<int>>{ new List<int>{0,1,2,3} };
+  int k=MeshGeometry.Merge(mv, mf, new List<int>{2,3});
+  Check(mv.Count==3 && mf.Count==1 && mf[0].Count==3 && Near(mv[k].x,0) && Near(mv[k].z,0.5f), "merge two corners of a square: triangle, merged at their midpoint");
+  // delete
+  var dv=Sq(); var df=new List<List<int>>{ new List<int>{0,1,2}, new List<int>{0,2,3} };
+  MeshGeometry.DeleteVerts(dv, df, new HashSet<int>{1});
+  Check(dv.Count==3 && df.Count==1 && new HashSet<int>(df[0]).SetEquals(new[]{0,1,2}), "delete a vertex: its faces go, the rest are renumbered");
+  // closed cube
+  var cv=new List<Vector3>(); for(int i=0;i<8;i++) cv.Add(new Vector3((i&1)-0.5f, ((i>>1)&1)-0.5f, ((i>>2)&1)-0.5f));
+  var cf=MeshGeometry.ParseFaces("0 1 3 2;4 5 7 6;0 1 5 4;2 3 7 6;0 2 6 4;1 3 7 5", 8);
+  float area=0; md=new MeshData(); foreach(var face in cf){ var p=new List<Vector3>(); foreach(int i in face) p.Add(cv[i]); area+=MeshGeometry.FaceArea(p); MeshGeometry.AppendFace(md,p,0.02f,1,0.002f,null);} 
+  Check(cf.Count==6 && Near(area,6) && BadWinding(md)==0, "closed 1 m cube: 6 faces, 6 m² of armour, all wound correctly");
+  // axis maths
+  bool ok;
+  float sx=MeshGeometry.ClosestOnAxis(Vector3.zero, new Vector3(1,0,0), new Vector3(2,5,0), new Vector3(0,-1,0), out ok);
+  Check(ok && Near(sx,2), "cursor ray straight down at x=2 drags the X arrow to x=2");
+  float sz=MeshGeometry.ClosestOnAxis(new Vector3(0,0,1), new Vector3(0,0,1), new Vector3(3,1,-4), new Vector3(-1,-0.2f,1).normalized, out ok);
+  // brute-force check
+  float bestS=0,bestD=float.MaxValue; for(float t=-10;t<10;t+=0.001f){ Vector3 q=new Vector3(0,0,1+t); Vector3 w=q-new Vector3(3,1,-4); Vector3 dd=new Vector3(-1,-0.2f,1).normalized; float along=Vector3.Dot(w,dd); float dist=(w-dd*along).magnitude; if(dist<bestD){bestD=dist;bestS=t;} }
+  Check(ok && Near(sz,bestS,0.002f), "oblique ray: closest point on the axis matches brute force ("+sz.ToString("F3")+" vs "+bestS.ToString("F3")+")");
+  MeshGeometry.ClosestOnAxis(Vector3.zero, new Vector3(0,0,1), new Vector3(0,0,-5), new Vector3(0,0,1), out ok);
+  Check(!ok, "arrow pointing straight at the camera: drag ignored (no jump)");
+  Check(Near(MeshGeometry.PointSegment2D(new Vector2(5,3), new Vector2(0,0), new Vector2(10,0)),3) && Near(MeshGeometry.PointSegment2D(new Vector2(-4,3), new Vector2(0,0), new Vector2(10,0)),5), "arrow hit-test distance");
+  Console.WriteLine(fails==0?"ALL PASSED":fails+" FAILURES");
+ }}

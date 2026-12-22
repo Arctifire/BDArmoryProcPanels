@@ -1,0 +1,202 @@
+// Minimal stand-ins for the KSP / Unity / BDArmory APIs used by the mod, for compile + geometry testing only.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+
+namespace UnityEngine
+{
+    public struct Vector2
+    {
+        public float x, y;
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+        public static Vector2 zero { get { return new Vector2(0, 0); } }
+        public float magnitude { get { return (float)Math.Sqrt(x * x + y * y); } }
+        public float sqrMagnitude { get { return x * x + y * y; } }
+        public static Vector2 operator +(Vector2 a, Vector2 b) { return new Vector2(a.x + b.x, a.y + b.y); }
+        public static Vector2 operator -(Vector2 a, Vector2 b) { return new Vector2(a.x - b.x, a.y - b.y); }
+        public static Vector2 operator *(Vector2 a, float f) { return new Vector2(a.x * f, a.y * f); }
+        public static Vector2 operator /(Vector2 a, float f) { return new Vector2(a.x / f, a.y / f); }
+        public static Vector2 operator *(float f, Vector2 a) { return new Vector2(a.x * f, a.y * f); }
+        public static float Dot(Vector2 a, Vector2 b) { return a.x * b.x + a.y * b.y; }
+    }
+    public struct Vector3
+    {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public static Vector3 zero { get { return new Vector3(0, 0, 0); } }
+        public static Vector3 one { get { return new Vector3(1, 1, 1); } }
+        public static Vector3 up { get { return new Vector3(0, 1, 0); } }
+        public static Vector3 right { get { return new Vector3(1, 0, 0); } }
+        public static Vector3 down { get { return new Vector3(0, -1, 0); } }
+        public float magnitude { get { return (float)Math.Sqrt(x * x + y * y + z * z); } }
+        public Vector3 normalized { get { float m = magnitude; return new Vector3(x / m, y / m, z / m); } }
+        public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+        public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
+        public static Vector3 operator -(Vector3 a) { return new Vector3(-a.x, -a.y, -a.z); }
+        public static bool operator ==(Vector3 a, Vector3 b) { return (a-b).magnitude < 1e-9f; }
+        public static bool operator !=(Vector3 a, Vector3 b) { return !(a==b); }
+        public override bool Equals(object o) { return o is Vector3 && this==(Vector3)o; }
+        public override int GetHashCode() { return 0; }
+        public static float Dot(Vector3 a, Vector3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+        public static float Distance(Vector3 a, Vector3 b) { return (a-b).magnitude; }
+        public static Vector3 operator *(Vector3 a, float f) { return new Vector3(a.x*f,a.y*f,a.z*f); }
+        public static Vector3 Cross(Vector3 a, Vector3 b) { return new Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+        public override string ToString() { return "(" + x + "," + y + "," + z + ")"; }
+    }
+    public struct Quaternion { public static Quaternion FromToRotation(Vector3 a, Vector3 b) { return new Quaternion(); } public static Quaternion identity { get { return new Quaternion(); } } public static Vector3 operator *(Quaternion q, Vector3 v) { return v; } }
+    public struct Color { public float r,g,b; public Color(float r,float g,float b){this.r=r;this.g=g;this.b=b;} public static Color yellow { get { return new Color(); } } }
+    public enum KeyCode { LeftShift, RightShift, Escape, LeftAlt, RightAlt, LeftControl, RightControl }
+    public static class Input { public static Vector3 mousePosition; public static bool GetMouseButtonDown(int b){return false;} public static bool GetMouseButton(int b){return false;} public static bool GetKey(KeyCode k){return false;} public static bool GetKeyDown(KeyCode k){return false;} }
+    public struct Ray { public Vector3 origin, direction; }
+    public class Camera : Behaviour { public static Camera main; public Vector3 WorldToScreenPoint(Vector3 v){return v;} public Ray ScreenPointToRay(Vector3 v){return new Ray();} }
+    public class Shader : Object { public static Shader Find(string n) { return null; } }
+    public enum PrimitiveType { Cube, Sphere, Cylinder }
+    public static class Mathf
+    {
+        public const float PI = (float)Math.PI, Deg2Rad = PI / 180f;
+        public static float Cos(float a) { return (float)Math.Cos(a); }
+        public static float Sin(float a) { return (float)Math.Sin(a); }
+        public static float Abs(float a) { return Math.Abs(a); }
+        public static float Sqrt(float a) { return (float)Math.Sqrt(a); }
+        public static float Atan2(float y, float x) { return (float)Math.Atan2(y, x); }
+        public static float Acos(float x) { return (float)Math.Acos(x); }
+        public static float Max(float a, float b) { return Math.Max(a, b); }
+        public static int Max(int a, int b) { return Math.Max(a, b); }
+        public static float Min(float a, float b) { return Math.Min(a, b); }
+        public static float Clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+        public static int Clamp(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
+        public static float Round(float v) { return (float)Math.Round(v); }
+        public static int RoundToInt(float v) { return (int)Math.Round(v); }
+        public static int CeilToInt(float v) { return (int)Math.Ceiling(v); }
+        public static float Repeat(float t, float l) { return t - (float)Math.Floor(t / l) * l; }
+        public static bool Approximately(float a, float b) { return Math.Abs(a - b) < 1e-6f; }
+    }
+    public static class Debug { public static void LogWarning(object o) { Console.WriteLine(o); } public static void Log(object o) { Console.WriteLine(o); } }
+    public class Object
+    {
+        public string name; public int GetInstanceID() { return 1; }
+        public static void Destroy(Object o) { }
+        public static void DestroyImmediate(Object o) { }
+        public static implicit operator bool(Object o) { return !ReferenceEquals(o, null); }
+    }
+    public class Component : Object
+    {
+        public GameObject gameObject; public Transform transform;
+        public T GetComponent<T>() where T : Component { return null; }
+        public T[] GetComponentsInChildren<T>(bool inc) where T : Component { return new T[0]; }
+    }
+    public class Behaviour : Component { public bool enabled = true; public bool isActiveAndEnabled { get { return false; } } }
+    public class MonoBehaviour : Behaviour { public Coroutine StartCoroutine(IEnumerator e) { return null; } }
+    public class Coroutine { }
+    public class Transform : Component
+    {
+        public Vector3 position, localPosition, localScale; public Quaternion localRotation;
+        public Transform Find(string n) { return null; }
+        public Quaternion localRotation2;
+        public void SetParent(Transform t, bool b) { }
+        public Vector3 TransformVector(Vector3 v) { return v; }
+        public Vector3 TransformPoint(Vector3 v) { return v; } public Vector3 InverseTransformPoint(Vector3 v) { return v; }
+        public Vector3 TransformDirection(Vector3 v) { return v; } public Vector3 InverseTransformVector(Vector3 v) { return v; }
+        public Quaternion rotation;
+    }
+    public class GameObject : Object
+    {
+        public int layer; public Transform transform = new Transform();
+        public GameObject(string n) { name = n; }
+        public T GetComponent<T>() where T : Component { return null; }
+        public T AddComponent<T>() where T : Component, new() { T t = new T(); t.gameObject = this; return t; }
+        public bool activeSelf; public void SetActive(bool b) { activeSelf = b; }
+        public static GameObject CreatePrimitive(PrimitiveType t) { return new GameObject("p"); }
+        public T[] GetComponentsInChildren<T>(bool inc) where T : Component { return new T[0]; }
+    }
+    public class Mesh : Object
+    {
+        public List<Vector3> V, N; public List<int> T;
+        public void SetVertices(List<Vector3> v) { V = v; }
+        public void SetNormals(List<Vector3> n) { N = n; }
+        public void SetUVs(int c, List<Vector2> u) { }
+        public void SetTriangles(List<int> t, int s) { T = t; }
+        public void RecalculateBounds() { }
+        public void RecalculateTangents() { }
+    }
+    public class Material : Object { public Shader shader; public Material(Shader s) { } public Color color; public bool HasProperty(string n) { return false; } public void SetColor(string n, Color c) { } }
+    public class Renderer : Component { public bool enabled; public Material sharedMaterial; }
+    public class MeshRenderer : Renderer { }
+    public class MeshFilter : Component { public Mesh sharedMesh; }
+    public class Collider : Component { public bool enabled; }
+    public class MeshCollider : Collider { public bool convex; public Mesh sharedMesh; }
+}
+
+// ---------------- KSP ----------------
+public enum GameScenes { LOADING, EDITOR, FLIGHT }
+public static class HighLogic { public static GameScenes LoadedScene; public static bool LoadedSceneIsEditor, LoadedSceneIsFlight; }
+[Flags] public enum UI_Scene { None = 0, Flight = 1, Editor = 2, All = 3 }
+public class UI_Control : Attribute { public UI_Scene scene; public UI_Scene affectSymCounterparts; }
+public class UI_FloatEdit : UI_Control { public float minValue, maxValue, incrementLarge, incrementSmall, incrementSlide; public int sigFigs; public string unit; }
+public class UI_FloatRange : UI_Control { public float minValue, maxValue, stepIncrement; }
+public class UI_Toggle : UI_Control { public string disabledText, enabledText; }
+public class KSPField : Attribute { public bool isPersistant, guiActive, guiActiveEditor; public string guiName, guiUnits, guiFormat; }
+public class BaseField { public bool guiActiveEditor; public string guiName; public UI_Control uiControlEditor; }
+public class BaseEvent { public bool guiActiveEditor; public string guiName = ""; }
+public class BaseEventList { public BaseEvent this[string n] { get { return new BaseEvent(); } } }
+public class KSPEvent : Attribute { public bool guiActiveEditor; public string guiName; }
+public enum ScreenMessageStyle { UPPER_CENTER }
+public static class ScreenMessages { public static void PostScreenMessage(string m, float t, ScreenMessageStyle s) { Console.WriteLine("SCREEN: " + m); } }
+public static class MonoUtilities { public static void RefreshContextWindows(Part p) { } public static void RefreshPartContextWindow(Part p) { } }
+[Flags] public enum ControlTypes : ulong { EDITOR_PAD_PICK_PLACE = 1, EDITOR_PAD_PICK_COPY = 2 }
+public static class InputLockManager { public static ControlTypes SetControlLock(ControlTypes c, string id){return c;} public static void RemoveControlLock(string id){} }
+public class BaseFieldList { public BaseField this[string n] { get { return new BaseField(); } } }
+public class ConfigNode { }
+public class PartVariant { }
+public class ShipConstruct { public List<Part> parts = new List<Part>(); }
+public class AttachNode
+{
+    public Vector3Wrapper dummy;
+    public UnityEngine.Vector3 position, originalPosition; public int size; public float breakingForce, breakingTorque; public Part attachedPart;
+}
+public struct Vector3Wrapper { }
+public class Part : UnityEngine.MonoBehaviour
+{
+    public float breakingForce, breakingTorque; public UnityEngine.Collider collider; public Part parent;
+    public List<Part> symmetryCounterparts = new List<Part>();
+    public DragCubeList DragCubes = new DragCubeList();
+    public T FindModuleImplementing<T>() where T : class { return null; }
+    public AttachNode FindAttachNode(string id) { return null; }
+}
+public class DragCube { }
+public class DragCubeList
+{
+    public List<DragCube> Cubes = new List<DragCube>();
+    public void ClearCubes() { } public void ResetCubeWeights() { } public void SetDragWeights() { }
+    public void ForceUpdate(bool a, bool b, bool c) { }
+}
+public class DragCubeSystem { public static DragCubeSystem Instance; public DragCube RenderProceduralDragCube(Part p) { return null; } }
+public class EditorLogic { public static EditorLogic fetch; public ShipConstruct ship; public UnityEngine.Camera editorCamera; public static Part SelectedPart; }
+public class EventData<A> { public void Add(Action<A> a) { } public void Remove(Action<A> a) { } public void Fire(A a) { } }
+public class EventData<A, B> { public void Add(Action<A, B> a) { } public void Remove(Action<A, B> a) { } }
+public static class GameEvents
+{
+    public static EventData<Part, PartVariant> onVariantApplied = new EventData<Part, PartVariant>();
+    public static EventData<ShipConstruct> onEditorShipModified = new EventData<ShipConstruct>();
+}
+public class PartModule : UnityEngine.MonoBehaviour
+{
+    public enum StartState { None, Editor, Flying }
+    public Part part = new Part(); public BaseFieldList Fields = new BaseFieldList(); public BaseEventList Events = new BaseEventList();
+    public virtual void OnLoad(ConfigNode n) { } public virtual void OnStart(StartState s) { } public virtual string GetInfo() { return ""; }
+}
+
+namespace BDArmory.Damage
+{
+    public class HitpointTracker : PartModule
+    {
+        public float Armor = -1f, armorVolume = -1, maxSupportedArmor = -1;
+        public void ArmorSetup(BaseField field, object obj) { }
+    }
+}
+
+namespace UnityEngine.EventSystems { public class EventSystem { public static EventSystem current; public bool IsPointerOverGameObject(){return false;} } }
+namespace BDArmoryProcPanels { public class UI_FloatStepLogRange : UI_FloatRange { public bool signed, withZero; } }
+
+namespace BDArmory.Armor { public class BDAdjustableArmor : PartModule { public float Width = 1, Length = 1; public bool isTriangularPanel; } }
+namespace BDArmoryProcPanels { public static class OverlayMaterial { public static UnityEngine.Material Make(UnityEngine.Color c) { return null; } } }
