@@ -39,7 +39,7 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
   panel's own axes, and **Absolute** ones follow the editor's. **F** switches between them, except while the
   selected mesh vertices can make a new edge (two of them) or face (three or more), when F makes that.
 * **T** shows every freeform, N-gon and mesh panel on the craft as a wireframe, until you press it again or leave this mode.
-  You can then click any vertex on any of them, whatever is in front of it. While they're solid, vertices and edges behind
+  You can then click any vertex on any of them, whatever is in front of it. Faces can't be clicked. While they're solid, vertices and edges behind
   any of these panels are hidden and can't be clicked. You can change the key in `Settings.cfg`.
 
 ## Editing the flat panels

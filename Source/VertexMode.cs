@@ -343,7 +343,7 @@ namespace BDArmoryProcPanels
             Camera cam = Editor.editorCamera != null ? Editor.editorCamera : Camera.main;
             if (Wireframe)
             {
-                // nothing is in the way of a vertex, so those come first, on any panel
+                // there are no faces to click, only vertices, on any panel
                 float pixels = VertexPixels;
                 int vertex = -1;
                 IVertexEditable on = null;
@@ -352,12 +352,10 @@ namespace BDArmoryProcPanels
                     int v = panels[i].VertexAt(mouse, cam, ref pixels);
                     if (v >= 0) { vertex = v; on = panels[i]; }
                 }
-                if (on != null)
-                {
-                    EditClicked(on, true, add);
-                    if (on.VertexEditing) on.SelectVertex(vertex, add);
-                    return;
-                }
+                if (on == null) return;
+                EditClicked(on, true, add);
+                if (on.VertexEditing) on.SelectVertex(vertex, add);
+                return;
             }
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             IVertexEditable clicked = null;
