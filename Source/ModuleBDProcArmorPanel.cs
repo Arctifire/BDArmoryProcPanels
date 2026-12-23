@@ -153,30 +153,53 @@ namespace BDArmoryProcPanels
         Vector2 dragStep;                        // how corners move across the panel per metre along it
         readonly bool[] shownAxes = new bool[3];
         public bool WantsFaceKey { get { return false; } }
-        public int FaceAt(Ray ray, out float distance) { distance = float.MaxValue; return -1; } // only mesh panels have faces to pick
-        public void SelectFace(int face, bool add) { }
+        public int FaceAt(Ray ray, out float distance) { distance = float.MaxValue; return -1; } // it's all one face
 
-        public int VertexAt(Vector2 mouse, Camera cam, ref float pixels)
+        // Selecting the face is selecting every corner.
+        public void SelectFace(int face, bool add)
+        {
+            EditorHandles.GizmoOwner = this;
+            selCorners.Clear();
+            for (int i = 0; i < BaseCount; i++) selCorners.Add(i);
+            SyncSlidersToSelection();
+        }
+
+        // Clicks select something else now: keep what's selected of it.
+        public void SelectKindChanged()
+        {
+            int n = BaseCount;
+            HashSet<int> sel = new HashSet<int>(selCorners);
+            if (VertexMode.Kind == SelectKind.Edge) selCorners.RemoveAll(i => !sel.Contains((i + 1) % n) && !sel.Contains((i + n - 1) % n));
+            else if (VertexMode.Kind == SelectKind.Face && sel.Count < n) selCorners.Clear();
+        }
+
+        public int PointAt(Vector2 mouse, Camera cam, ref float pixels)
         {
             if (!built) return -1;
             Transform model = ModelRoot();
-            List<Vector2> pts = DisplayPoints();
+            List<Vector2> hp = AllHandlePoints();
+            int n = hp.Count / 2, first = VertexMode.Kind == SelectKind.Edge ? n : 0;
             float y = TopY();
             int found = -1;
-            for (int i = 0; i < pts.Count; i++)
+            for (int i = first; i < first + n; i++)
             {
-                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(new Vector3(pts[i].x, y, pts[i].y)));
+                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(new Vector3(hp[i].x, y, hp[i].y)));
                 float d = (new Vector2(sp.x, sp.y) - mouse).magnitude;
                 if (sp.z > 0 && d < pixels) { pixels = d; found = i; }
             }
             return found;
         }
 
-        public void SelectVertex(int vertex, bool add)
+        public void SelectPoint(int point, bool add)
         {
             EditorHandles.GizmoOwner = this;
             if (!add) selCorners.Clear();
-            ToggleSelect(new[] { vertex });
+            ToggleSelect(HandleCorners(point, AllHandlePoints().Count / 2));
+        }
+
+        static int[] HandleCorners(int handle, int corners)
+        {
+            return handle < corners ? new[] { handle } : new[] { handle - corners, (handle - corners + 1) % corners };
         }
 
         public Bounds PlateBounds { get { return meshRenderer != null ? meshRenderer.bounds : new Bounds(part.transform.position, Vector3.zero); } }
@@ -970,7 +993,7 @@ namespace BDArmoryProcPanels
             }
 
             Transform model = ModelRoot();
-            // corners and edge midpoints are always both grabbable: handles 0..n-1 are corners, n..2n-1 edges
+            // handles 0..n-1 are corners, n..2n-1 edges
             List<Vector2> hp = AllHandlePoints();
             int nCorners = hp.Count / 2;
             selCorners.RemoveAll(i => i >= nCorners);
@@ -983,7 +1006,10 @@ namespace BDArmoryProcPanels
             float bestD = handlePickPixels;
             for (int i = 0; i < hp.Count; i++)
             {
-                if (handleHidden[i]) { handles[i].SetActive(false); continue; }
+                // only what clicks select can be picked, but selected corners always show
+                bool pick = VertexMode.Kind == (i < nCorners ? SelectKind.Vertex : SelectKind.Edge);
+                bool shown = pick || (HandleSelected(i, nCorners) && (i < nCorners || VertexMode.Kind == SelectKind.Face));
+                if (handleHidden[i] || !shown) { handles[i].SetActive(false); continue; }
                 Vector3 world = model.TransformPoint(new Vector3(hp[i].x, y, hp[i].y));
                 float size = Mathf.Clamp(Vector3.Distance(cam.transform.position, world) * (i < nCorners ? 0.012f : 0.009f), 0.02f, 2f);
                 GameObject h = handles[i];
@@ -992,7 +1018,7 @@ namespace BDArmoryProcPanels
                 h.transform.rotation = model.rotation;
                 h.transform.localScale = new Vector3(size, size, size);
                 Vector3 sp = cam.WorldToScreenPoint(world);
-                if (sp.z <= 0) continue;
+                if (sp.z <= 0 || !pick) continue;
                 float d = (new Vector2(sp.x, sp.y) - m2).magnitude;
                 if (d < bestD) { bestD = d; best = i; }
             }
@@ -1027,7 +1053,7 @@ namespace BDArmoryProcPanels
                     if (hoverAxis >= 0) StartPanelDrag(hoverAxis, cam, model, y);
                     else if (hoverHandle >= 0)
                     {
-                        int[] ids = hoverHandle < nCorners ? new[] { hoverHandle } : new[] { hoverHandle - nCorners, (hoverHandle - nCorners + 1) % nCorners };
+                        int[] ids = HandleCorners(hoverHandle, nCorners);
                         EditorHandles.GizmoOwner = this;
                         if (add) ToggleSelect(ids);           // Shift-press: add/remove
                         else
@@ -1063,13 +1089,18 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < hp.Count; i++)
             {
                 Renderer r = handles[i].GetComponent<Renderer>();
-                bool isSel = i < nCorners ? selCorners.Contains(i) : (selCorners.Contains(i - nCorners) && selCorners.Contains((i - nCorners + 1) % nCorners));
+                bool isSel = HandleSelected(i, nCorners);
                 Material normal = i >= nCorners ? handleEdgeMat : handleMat, hover = i >= nCorners ? handleEdgeHoverMat : handleHoverMat;
                 if (r != null) r.sharedMaterial = isSel ? handleHotMat : (i == hoverHandle ? hover : normal);
             }
             int hotAxis = dragHandle >= 0 ? dragMode : hoverAxis;
             if (gizmo != null) gizmo.Colour(hotAxis, dragHandle >= 0);
             if (dragHandle >= 0 || hoverAxis >= 0 || hoverHandle >= 0) VertexMode.HandleHovered();
+        }
+
+        bool HandleSelected(int handle, int corners)
+        {
+            return handle < corners ? selCorners.Contains(handle) : selCorners.Contains(handle - corners) && selCorners.Contains((handle - corners + 1) % corners);
         }
 
         Vector3 SelCentroidLocal(float y)

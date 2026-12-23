@@ -4,6 +4,32 @@ static class MeshTest {
  static bool Near(float a,float b,float e=1e-4f){return Math.Abs(a-b)<e;}
  static int BadWinding(MeshData md){ int bad=0; for(int i=0;i<md.t.Count;i+=3){ var a=md.v[md.t[i]]; var b=md.v[md.t[i+1]]; var c=md.v[md.t[i+2]]; if(Vector3.Dot(Vector3.Cross(b-a,c-a), md.n[md.t[i]])<=0) bad++; } return bad; }
  static List<Vector3> Sq(){ return new List<Vector3>{ new Vector3(-0.5f,0,-0.5f), new Vector3(0.5f,0,-0.5f), new Vector3(0.5f,0,0.5f), new Vector3(-0.5f,0,0.5f) }; }
+  static void DeleteTests()
+  {
+    // delete face / line: two quads sharing the edge 1-2
+    Func<List<List<int>>> two=()=>new List<List<int>>{new List<int>{0,1,2,3},new List<int>{1,4,5,2}};
+    Func<int,int,Func<int,int,bool>> line=(p,q)=>(a,b)=>(a==p&&b==q)||(a==q&&b==p);
+    var dl=two(); Check(MeshGeometry.DeleteFaces(dl,f=>f.Contains(0))==1&&MeshGeometry.FormatFaces(dl)=="1 4 5 2;0 1;2 3;3 0","delete face: the other face and the outline stay, got "+MeshGeometry.FormatFaces(dl));
+    dl=two(); Check(MeshGeometry.DeleteEdges(dl,line(0,1))==1&&MeshGeometry.FormatFaces(dl)=="1 4 5 2;2 3;3 0","delete outer line: its face goes, the rest stays, got "+MeshGeometry.FormatFaces(dl));
+    dl=two(); Check(MeshGeometry.DeleteEdges(dl,line(1,2))==1&&dl.Count==6&&dl.TrueForAll(f=>f.Count==2)&&!MeshGeometry.HasEdge(dl,1,2),"delete shared line: both faces go, 6 lines stay, got "+MeshGeometry.FormatFaces(dl));
+    dl=two(); Check(MeshGeometry.DeleteEdges(dl,line(0,2))==0&&dl.Count==2,"a diagonal isn't a line");
+    dl=new List<List<int>>{new List<int>{0,1}}; Check(MeshGeometry.DeleteFaces(dl,f=>true)==0&&MeshGeometry.DeleteEdges(dl,line(1,0))==1&&dl.Count==0,"a loose line: only delete line removes it");
+    var ev=MeshGeometry.ParseVerts("0,0,0;1,0,0;1,0,1;0,0,1"); dl=new List<List<int>>{new List<int>{0,1,2,3}}; MeshGeometry.DeleteFaces(dl,f=>true); MeshGeometry.BuildShell(ev,dl,0.1f,1,new MeshData(),null); Check(dl.Count==4,"deleting the only face leaves its outline and still builds");
+    // what was clicked
+    var pk=new PickedItems(); var sl=new List<int>(); var sq=two();
+    Func<SelectKind,string> got=k=>string.Join(";",pk.Selected(k,sq,sl).ConvertAll(x=>string.Join(" ",Array.ConvertAll(x,q=>q.ToString()))).ToArray());
+    Action<SelectKind,bool,int[]> click=(k,add,ids)=>pk.Click(ids,add,k,sq,sl);
+    var E=SelectKind.Edge; var F=SelectKind.Face; var V=SelectKind.Vertex;
+    click(E,false,new[]{0,1}); click(E,true,new[]{2,3}); Check(sl.Count==4&&got(E)=="0 1;2 3","two opposite edges of a face: not the sides between them, got "+got(E));
+    click(E,true,new[]{1,0}); Check(got(E)=="2 3"&&sl.Count==2,"shift-click takes an edge off, either way round");
+    click(E,true,new[]{1,2}); click(E,true,new[]{2,3}); Check(got(E)=="1 2"&&sl.Contains(2),"taking an edge off leaves the corner it shares with another");
+    click(F,false,new[]{0,1,2,3}); click(F,true,new[]{1,4,5,2}); Check(sl.Count==6,"two faces"); click(F,true,new[]{0,1,2,3}); Check(sl.Count==4&&got(F)=="1 4 5 2","take one off: the other keeps all its corners");
+    click(V,false,new[]{5}); click(V,true,new[]{1}); click(V,true,new[]{4}); Check(string.Join(" ",sl.ConvertAll(q=>q.ToString()).ToArray())=="5 1 4","vertices keep the order they're clicked in"); click(V,true,new[]{1}); Check(sl.Count==2&&!sl.Contains(1),"and come off one by one");
+    sl.Clear(); sl.AddRange(new[]{0,1,2,3}); Check(got(F)=="0 1 2 3"&&got(E)=="0 1;1 2;2 3;3 0","a selection not made by clicking: every face / edge within it, got "+got(E));
+    pk.Set(PickedItems.Within(E,sq,new List<int>{0,1,5}),sl); Check(sl.Count==2&&got(E)=="0 1","vertices to edges keeps complete edges");
+    pk.Set(PickedItems.Within(F,sq,sl),sl); Check(sl.Count==0,"edges to faces: no complete face, nothing selected");
+    Check(PickedItems.EdgeKeys(new List<int[]>{new[]{0,1,2,3}}).Count==4&&PickedItems.EdgeKeys(new List<int[]>{new[]{3,1}}).Count==1&&PickedItems.FaceKey(new[]{3,1,2})==PickedItems.FaceKey(new[]{1,2,3}),"sides of a face, one edge, faces compare in any order");
+  }
  static void Main(){
   var v=Sq(); var f=new List<List<int>>{ new List<int>{0,1,2,3} };
   // serialisation
@@ -73,6 +99,7 @@ static class MeshTest {
     var pv0=MeshGeometry.ParseVerts("-1,0,-1;1,0,-1;1,0,1;-1,0,1;0,-0.5,0;0,-0.5,0.5"); var pf0=MeshGeometry.ParseFaces("0 1 2 3;4 5",6); var pm0=new MeshData(); MeshGeometry.BuildShell(pv0,pf0,0.3f,1,pm0,null); oc=new Occlusion(pv0,pf0,pm0);
     oc.SetEye(new Vector3(0,4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden((pv0[0]+pv0[1])*0.5f,0,1)&&oc.Hidden(pv0[4],4,4)&&oc.Hidden((pv0[4]+pv0[5])*0.5f,4,5),"a thick plate shows its own vertices and edges, and hides what's under it");
     oc.SetEye(new Vector3(0,-4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden(pv0[4],4,4),"from below, everything shows");
+    DeleteTests();
     // a flat panel in front of other panels' vertices: an L, so the notch lets you see past it
     oc=Occlusion.Flat(new List<Vector2>{new Vector2(0,0),new Vector2(2,0),new Vector2(2,1),new Vector2(1,1),new Vector2(1,2),new Vector2(0,2)},0); oc.SetEye(new Vector3(0.5f,5,0.5f));
     Check(oc.Hidden(new Vector3(0.5f,-1,0.5f),-1,-1),"a vertex behind another panel is hidden");

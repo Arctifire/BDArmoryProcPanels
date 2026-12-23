@@ -207,12 +207,12 @@ namespace BDArmoryProcPanels { public static class OverlayMaterial { public stat
 public static class GameSettings { public static bool VAB_USE_ANGLE_SNAP = true; }
 namespace BDArmoryProcPanels
 {
-    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } int FaceAt(UnityEngine.Ray r, out float d); void SelectFace(int f, bool add); int VertexAt(UnityEngine.Vector2 m, UnityEngine.Camera c, ref float px); void SelectVertex(int v, bool add); UnityEngine.Bounds PlateBounds { get; } bool Covers(UnityEngine.Vector3 eye, UnityEngine.Vector3 p); }
+    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } int FaceAt(UnityEngine.Ray r, out float d); void SelectFace(int f, bool add); int PointAt(UnityEngine.Vector2 m, UnityEngine.Camera c, ref float px); void SelectPoint(int v, bool add); void SelectKindChanged(); UnityEngine.Bounds PlateBounds { get; } bool Covers(UnityEngine.Vector3 eye, UnityEngine.Vector3 p); }
     public static class VertexMode
     {
         public static bool CanEdit { get { return false; } } public static bool Wireframe { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
         public static void Register(IVertexEditable p) { } public static void Unregister(IVertexEditable p) { } public static void Toggled(IVertexEditable p) { }
-        public static void HandleHovered() { } public static void StartCovers(IVertexEditable p, UnityEngine.Vector3 e) { } public static bool Covered(UnityEngine.Vector3 p) { return false; }
+        public static void HandleHovered() { } public static SelectKind Kind; public static void StartCovers(IVertexEditable p, UnityEngine.Vector3 e) { } public static bool Covered(UnityEngine.Vector3 p) { return false; }
         public static UnityEngine.Vector3 ArrowDirection(UnityEngine.Transform t, int a) { return UnityEngine.Vector3.up; } public static UnityEngine.Quaternion ArrowRotation(UnityEngine.Transform t) { return UnityEngine.Quaternion.identity; }
     }
     public class MoveGizmo

@@ -8,7 +8,7 @@
 //     Movement is continuous; hold Alt for 1/10 speed. While the editor's angle snap is on, vertices snap to
 //     nearby vertices, Ctrl snaps to the grid, and Shift turns snapping off. Right-click or Esc during a drag cancels it.
 //   * keys (cursor over the 3D view, nothing typed into a field): N add a vertex under the cursor,
-//     F make a face from the selection, E extrude, Delete remove, M merge
+//     F make a face from the selection, E extrude, Delete remove (vertices, edges or faces, whichever clicks select), M merge
 //   * exact X/Y/Z fields for the selection (type into them with KSP's "#" numeric mode)
 // Each face is extruded by the BDArmory armour thickness (centred) and gets convex triangle colliders.
 // BDArmory sees one armour panel whose area is the sum of the faces.
@@ -75,8 +75,9 @@ namespace BDArmoryProcPanels
         [KSPEvent(guiActiveEditor = true, guiName = "Make edge / face (F)")] public void EvMakeFace() { MakeFace(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Extrude (E)")] public void EvExtrude() { Extrude(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Merge selected (M)")] public void EvMerge() { MergeSelected(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Delete faces only")] public void EvDeleteFaces() { DeleteFacesOnly(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Delete selected (Del)")] public void EvDelete() { DeleteSelected(); }
+        [KSPEvent(guiActiveEditor = true, guiName = "Delete face")] public void EvDeleteFaces() { DeleteFaces(); }
+        [KSPEvent(guiActiveEditor = true, guiName = "Delete line")] public void EvDeleteEdges() { DeleteEdges(); }
+        [KSPEvent(guiActiveEditor = true, guiName = "Delete vertices")] public void EvDelete() { DeleteSelected(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Select all")] public void EvSelectAll() { selection.Clear(); for (int i = 0; i < verts.Count; i++) selection.Add(i); TargetToSelection(); SelectionChanged(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Hide all draggers")] public void EvToggleHandles() { EditorHandles.Hidden = !EditorHandles.Hidden; Events["EvToggleHandles"].guiName = EditorHandles.ButtonName; }
         [KSPEvent(guiActiveEditor = true, guiName = "Select none")] public void EvSelectNone() { selection.Clear(); target.Clear(); SelectionChanged(); }
@@ -88,6 +89,7 @@ namespace BDArmoryProcPanels
         List<Vector3> verts = new List<Vector3>();
         List<List<int>> faces = new List<List<int>>();
         readonly List<int> selection = new List<int>();       // ordered, for face making (clicked)
+        readonly PickedItems picked = new PickedItems();      // the vertices, edges and faces clicked to make it
         readonly List<int> target = new List<int>();          // what the arrows move: the hovered handle, or the selection
         int[] pendingClick;                                    // handle pressed: a click if the mouse doesn't move
         string builtVerts = null, builtFaces = null;
@@ -153,23 +155,25 @@ namespace BDArmoryProcPanels
             TargetToSelection();
         }
 
-        public int VertexAt(Vector2 mouse, Camera cam, ref float pixels)
+        public int PointAt(Vector2 mouse, Camera cam, ref float pixels)
         {
             Transform model = ModelRoot();
+            bool edge = VertexMode.Kind == SelectKind.Edge;
+            if (edge) RebuildEdgeList();
             int found = -1;
-            for (int i = 0; i < verts.Count; i++)
+            for (int i = 0; i < (edge ? edges.Count : verts.Count); i++)
             {
-                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(verts[i]));
+                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(edge ? (verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f : verts[i]));
                 float d = (new Vector2(sp.x, sp.y) - mouse).magnitude;
                 if (sp.z > 0 && d < pixels) { pixels = d; found = i; }
             }
             return found;
         }
 
-        public void SelectVertex(int vertex, bool add)
+        public void SelectPoint(int point, bool add)
         {
             EditorHandles.GizmoOwner = this;
-            ClickSelect(new[] { vertex }, add);
+            ClickSelect(VertexMode.Kind == SelectKind.Edge ? edges[point] : new[] { point }, add);
             TargetToSelection();
         }
 
@@ -404,20 +408,52 @@ namespace BDArmoryProcPanels
             Commit();
         }
 
+        // The Delete key: whatever clicks select goes.
+        void DeletePicked()
+        {
+            if (VertexMode.Kind == SelectKind.Face) DeleteFaces();
+            else if (VertexMode.Kind == SelectKind.Edge) DeleteEdges();
+            else DeleteSelected();
+        }
+
+        // The selected items of a kind, whichever kind clicks select.
+        List<int[]> SelectedItems(SelectKind kind)
+        {
+            return kind == VertexMode.Kind ? picked.Selected(kind, faces, selection) : PickedItems.Within(kind, faces, selection);
+        }
+
         void DeleteSelected()
         {
             if (selection.Count == 0) return;
             if (selection.Count >= verts.Count) { Message("can't delete every vertex"); return; }
             MeshGeometry.DeleteVerts(verts, faces, new HashSet<int>(selection));
-            selection.Clear();
-            TargetToSelection();
-            Commit();
+            Deleted();
         }
 
-        void DeleteFacesOnly()
+        // A face leaves its vertices and edges.
+        void DeleteFaces()
         {
-            int n = MeshGeometry.DeleteFaces(faces, new HashSet<int>(selection));
-            if (n == 0) { Message("no face or edge has all its corners selected"); return; }
+            HashSet<string> keys = new HashSet<string>(SelectedItems(SelectKind.Face).ConvertAll(f => PickedItems.FaceKey(f)));
+            int n = MeshGeometry.DeleteFaces(faces, f => keys.Contains(PickedItems.FaceKey(f)));
+            if (n == 0) { Message("select a face to delete it"); return; }
+            Deleted();
+            Message(n == 1 ? "deleted face" : "deleted " + n + " faces");
+        }
+
+        // An edge takes the faces on it, but leaves its vertices.
+        void DeleteEdges()
+        {
+            HashSet<long> keys = PickedItems.EdgeKeys(SelectedItems(SelectKind.Edge));
+            int n = MeshGeometry.DeleteEdges(faces, (a, b) => keys.Contains(PickedItems.EdgeKey(a, b)));
+            if (n == 0) { Message("select a line to delete it"); return; }
+            Deleted();
+            Message(n == 1 ? "deleted line" : "deleted " + n + " lines");
+        }
+
+        void Deleted()
+        {
+            selection.Clear();
+            TargetToSelection();
             Commit();
         }
 
@@ -446,7 +482,7 @@ namespace BDArmoryProcPanels
             Fields["selX"].guiActiveEditor = sel;
             Fields["selY"].guiActiveEditor = sel;
             Fields["selZ"].guiActiveEditor = sel;
-            string[] evs = { "EvToggleHandles", "EvAddVertex", "EvMakeFace", "EvExtrude", "EvMerge", "EvDeleteFaces", "EvDelete", "EvSelectAll", "EvSelectNone" };
+            string[] evs = { "EvToggleHandles", "EvAddVertex", "EvMakeFace", "EvExtrude", "EvMerge", "EvDeleteFaces", "EvDeleteEdges", "EvDelete", "EvSelectAll", "EvSelectNone" };
             for (int i = 0; i < evs.Length; i++) Events[evs[i]].guiActiveEditor = e;
         }
 
@@ -524,23 +560,28 @@ namespace BDArmoryProcPanels
             UpdateHidden(cam, model);
             HidePlate(VertexMode.Wireframe);
             HashSet<int> sel = new HashSet<int>(selection);
+            // the sides of selected faces show too
+            HashSet<long> selEdges = VertexMode.Kind == SelectKind.Vertex ? new HashSet<long>() : PickedItems.EdgeKeys(SelectedItems(VertexMode.Kind));
             float bestV = pickPixels, bestE = pickPixels;
             int hv = -1, he = -1;
             for (int i = 0; i < verts.Count; i++)
             {
-                if (vertHidden[i]) { vHandles[i].SetActive(false); continue; }
+                // only what clicks select can be picked, but selected vertices always show
+                bool pick = VertexMode.Kind == SelectKind.Vertex;
+                if (vertHidden[i] || !(pick || sel.Contains(i))) { vHandles[i].SetActive(false); continue; }
                 Vector3 w = model.TransformPoint(verts[i]);
                 PlaceHandle(vHandles[i], w, cam, 0.010f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
-                if (sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestV) { bestV = d; hv = i; } }
+                if (pick && sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestV) { bestV = d; hv = i; } }
             }
             for (int i = 0; i < edges.Count; i++)
             {
-                if (edgeHidden[i]) { eHandles[i].SetActive(false); continue; }
+                bool pick = VertexMode.Kind == SelectKind.Edge;
+                if (edgeHidden[i] || !(pick || selEdges.Contains(PickedItems.EdgeKey(edges[i][0], edges[i][1])))) { eHandles[i].SetActive(false); continue; }
                 Vector3 w = model.TransformPoint((verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f);
                 PlaceHandle(eHandles[i], w, cam, 0.007f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
-                if (sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestE) { bestE = d; he = i; } }
+                if (pick && sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestE) { bestE = d; he = i; } }
             }
 
             // ---- gizmo ----
@@ -598,9 +639,9 @@ namespace BDArmoryProcPanels
                         else
                         {
                             // press selects it (or keeps the selection it's part of) and drags straight away
-                            if (!AllSelected(ids)) { selection.Clear(); selection.AddRange(ids); SelectionChanged(); }
+                            if (!AllSelected(ids)) ClickSelect(ids, false);
                             SetTarget(selection);
-                            pendingClick = null;
+                            pendingClick = ids;
                             StartFreeDrag(cam, model);
                         }
                     }
@@ -614,11 +655,12 @@ namespace BDArmoryProcPanels
             if (hoverVert >= verts.Count) hoverVert = -1;
             if (hoverEdge >= edges.Count) hoverEdge = -1;
             sel = new HashSet<int>(selection);
+            if (VertexMode.Kind != SelectKind.Vertex) selEdges = PickedItems.EdgeKeys(SelectedItems(VertexMode.Kind));
             int nv = Mathf.Min(verts.Count, vHandles.Count), ne = Mathf.Min(edges.Count, eHandles.Count);
             for (int i = 0; i < nv; i++) SetMat(vHandles[i], sel.Contains(i) ? matSel : i == hoverVert ? matVertHover : matVert);
             for (int i = 0; i < ne; i++)
             {
-                bool es = sel.Contains(edges[i][0]) && sel.Contains(edges[i][1]);
+                bool es = selEdges.Contains(PickedItems.EdgeKey(edges[i][0], edges[i][1]));
                 SetMat(eHandles[i], es ? matSel : i == hoverEdge ? matEdgeHover : matEdge);
             }
             int hotAxis = dragAxis >= 0 ? dragAxis : hoverAxis;
@@ -640,7 +682,7 @@ namespace BDArmoryProcPanels
             else if (Input.GetKeyDown(KeyCode.F) && WantsFaceKey) MakeFace(); // otherwise F is the absolute / local key
             else if (Input.GetKeyDown(KeyCode.E)) Extrude();
             else if (Input.GetKeyDown(KeyCode.M)) MergeSelected();
-            else if (Input.GetKeyDown(KeyCode.Delete)) DeleteSelected();
+            else if (Input.GetKeyDown(KeyCode.Delete)) DeletePicked();
         }
 
         void SetTarget(IList<int> ids)
@@ -663,14 +705,14 @@ namespace BDArmoryProcPanels
 
         void ClickSelect(int[] ids, bool add)
         {
-            if (!add) selection.Clear();
-            bool allIn = true;
-            for (int i = 0; i < ids.Length; i++) if (!selection.Contains(ids[i])) allIn = false;
-            for (int i = 0; i < ids.Length; i++)
-            {
-                if (add && allIn) selection.Remove(ids[i]);
-                else if (!selection.Contains(ids[i])) selection.Add(ids[i]);
-            }
+            picked.Click(ids, add, VertexMode.Kind, faces, selection);
+            SelectionChanged();
+        }
+
+        // Clicks select something else now: keep what's selected of it.
+        public void SelectKindChanged()
+        {
+            picked.Set(PickedItems.Within(VertexMode.Kind, faces, selection), selection);
             SelectionChanged();
         }
 
@@ -1233,7 +1275,7 @@ namespace BDArmoryProcPanels
 
         public override string GetInfo()
         {
-            return "Armour built from vertices and faces in the editor.\nClick it in the Vertex build mode: N add vertex, F make face, E extrude, M merge, Del delete.\nDrag the axis arrows to move vertices and edges.";
+            return "Armour built from vertices and faces in the editor.\nClick it in the Vertex build mode. 1, 2 and 3 select vertices, edges or faces. N add vertex, F make face, E extrude, M merge, Del delete.\nDrag the axis arrows to move vertices and edges.";
         }
     }
 }

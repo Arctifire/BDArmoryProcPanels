@@ -26,8 +26,9 @@ namespace BDArmoryProcPanels
         bool WantsFaceKey { get; } // F would make an edge or a face
         int FaceAt(Ray ray, out float distance); // the face it hits first, or -1
         void SelectFace(int face, bool add);
-        int VertexAt(Vector2 mouse, Camera cam, ref float pixels); // the vertex closest to the cursor, if closer than pixels
-        void SelectVertex(int vertex, bool add);
+        int PointAt(Vector2 mouse, Camera cam, ref float pixels); // the vertex or edge (whichever clicks select) closest to the cursor, if closer than pixels
+        void SelectPoint(int point, bool add);
+        void SelectKindChanged();                        // clicks select something else now
         Bounds PlateBounds { get; }                      // in the world
         bool Covers(Vector3 eye, Vector3 point);         // whether this panel is in front of a point on another one
     }
@@ -36,7 +37,7 @@ namespace BDArmoryProcPanels
     public class VertexMode : MonoBehaviour
     {
         public const ConstructionMode Mode = (ConstructionMode)22680471; // any number no other mod uses
-        const float VertexPixels = 14f; // how close to a vertex a click has to be
+        const float PointPixels = 14f; // how close to a vertex or an edge's handle a click has to be
         const float ClickPixels = 5f; // a press that moves further than this is a drag, not a click
 
         static VertexMode instance;
@@ -53,6 +54,8 @@ namespace BDArmoryProcPanels
         KeyCode configuredKey = KeyCode.None, wireframeKey = KeyCode.T;
         Toggle button;
         int buttonSiblings = -1;
+        Toggle previousTool; // the one to go back to
+        readonly List<Toggle> otherTools = new List<Toggle>();
         bool pressOk, wasInMode;
         Vector2 pressPos;
 
@@ -72,6 +75,9 @@ namespace BDArmoryProcPanels
         // In this mode, every armour panel is drawn as a wireframe. Kept until KSP closes, like Absolute.
         static bool wireframeOn;
         public static bool Wireframe { get { return wireframeOn && CanEdit; } }
+
+        // What clicks select. Kept until KSP closes, like Absolute.
+        public static SelectKind Kind { get; private set; }
 
         static readonly Vector3[] Axes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
         public static Vector3 ArrowDirection(Transform panel, int axis) { return Absolute ? Axes[axis] : panel.TransformDirection(Axes[axis]).normalized; }
@@ -201,9 +207,9 @@ namespace BDArmoryProcPanels
             KFSMCallback snapKey = InputUpdate("snapInputUpdate"), undoKeys = InputUpdate("UndoRedoInputUpdate"), searchKey = InputUpdate("partSearchUpdate");
 
             KFSMState s = new KFSMState("st_vertex");
-            s.OnEnter = delegate { ScreenMessages.PostScreenMessage("Vertex mode: click an armour panel to edit it", modeMessage); };
+            s.OnEnter = delegate { ScreenMessages.PostScreenMessage("Vertex mode: click an armour panel to edit it\n1 vertices, 2 edges, 3 faces", modeMessage); StockKeys(false); };
             s.OnUpdate = delegate { snapKey(); undoKeys(); searchKey(); };
-            s.OnLeave = delegate { if (Editor.coordSpaceBtn != null) Editor.coordSpaceBtn.gameObject.SetActive(false); };
+            s.OnLeave = delegate { StockKeys(true); if (Editor.coordSpaceBtn != null) Editor.coordSpaceBtn.gameObject.SetActive(false); };
             fsm.AddState(s);
 
             // Everything that can happen while no part is held, except clicks on parts (those are checked every update).
@@ -231,6 +237,50 @@ namespace BDArmoryProcPanels
         }
 
         // ---------- switching ----------
+        // The toolbar's update does nothing but read the keys for Place, Move, Rotate and Root. In this mode 1, 2 and 3
+        // are for choosing what to select.
+        static void StockKeys(bool on) { if (Editor.toolsUI != null) Editor.toolsUI.enabled = on; }
+
+        void UpdateKeys()
+        {
+            if (Typing()) return;
+            SelectKind? kind = Input.GetKeyDown(KeyCode.Alpha1) ? SelectKind.Vertex : Input.GetKeyDown(KeyCode.Alpha2) ? SelectKind.Edge
+                : Input.GetKeyDown(KeyCode.Alpha3) ? SelectKind.Face : (SelectKind?)null;
+            if (kind != null)
+            {
+                if (!CanEdit || Input.GetMouseButton(0)) return;
+                bool changed = kind.Value != Kind;
+                Kind = kind.Value;
+                if (changed) for (int i = 0; i < panels.Count; i++) panels[i].SelectKindChanged();
+                ShowKind();
+            }
+            // the others, or these if they've been set to other keys
+            else if (GameSettings.Editor_modePlace.GetKeyDown()) Editor.toolsUI.SetMode(ConstructionMode.Place, true);
+            else if (GameSettings.Editor_modeOffset.GetKeyDown()) Editor.toolsUI.SetMode(ConstructionMode.Move, true);
+            else if (GameSettings.Editor_modeRotate.GetKeyDown()) Editor.toolsUI.SetMode(ConstructionMode.Rotate, true);
+            else if (GameSettings.Editor_modeRoot.GetKeyDown()) Editor.toolsUI.SetMode(ConstructionMode.Root, true);
+        }
+
+        void ShowKind()
+        {
+            ScreenMessages.PostScreenMessage(Kind == SelectKind.Vertex ? "Select: vertices" : Kind == SelectKind.Edge ? "Select: edges"
+                : Wireframe ? "Select: faces (not in wireframe, " + wireframeKey + " switches it off)" : "Select: faces", modeMessage);
+        }
+
+        // Back to the tool that was in use before.
+        void Leave()
+        {
+            if (Input.GetMouseButton(0)) return; // dragging something
+            if (previousTool != null) previousTool.isOn = true; // the same as clicking it
+            if (InMode) Editor.toolsUI.SetMode(ConstructionMode.Place, true);
+        }
+
+        void RememberTool()
+        {
+            if (Editor.EditorConstructionMode == Mode) return;
+            for (int i = 0; i < otherTools.Count; i++) if (otherTools[i] != null && otherTools[i].isOn) previousTool = otherTools[i];
+        }
+
         // Puts the editor in vertex mode. False if it can't be right now (a part is held, or there's no craft).
         public static bool Enter()
         {
@@ -264,10 +314,11 @@ namespace BDArmoryProcPanels
         {
             if (state == null) return;
             if (button != null && button.transform.parent.childCount != buttonSiblings) PlaceButton();
-            if (key.GetKeyDown() && !Typing()) Enter();
+            if (key.GetKeyDown() && !Typing()) { if (InMode) Leave(); else Enter(); }
+            else if (InMode) UpdateKeys();
 
             if (InMode) { wasInMode = true; UpdateCoordSpace(); UpdateWireframe(); }
-            else OutOfMode();
+            else { RememberTool(); OutOfMode(); }
             PickPanel();
         }
 
@@ -319,12 +370,13 @@ namespace BDArmoryProcPanels
         {
             if (!CanEdit || !Input.GetKeyDown(wireframeKey) || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Typing()) return;
             wireframeOn = !wireframeOn;
+            if (wireframeOn && Kind == SelectKind.Face) { ShowKind(); return; }
             ScreenMessages.PostScreenMessage(wireframeOn ? "Armour: wireframe" : "Armour: solid", modeMessage);
         }
 
         // ---------- choosing the panel ----------
         // A click on a panel edits that one instead; Shift-click adds it or takes it away.
-        // On a mesh panel it also selects the face; there, Shift-click adds or takes away the face.
+        // When clicks select faces it also selects the face, and Shift-click adds or takes away a mesh panel's face.
         void PickPanel()
         {
             Vector2 mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
@@ -343,18 +395,19 @@ namespace BDArmoryProcPanels
             Camera cam = Editor.editorCamera != null ? Editor.editorCamera : Camera.main;
             if (Wireframe)
             {
-                // there are no faces to click, only vertices, on any panel
-                float pixels = VertexPixels;
-                int vertex = -1;
+                // there are no faces to click, only vertices and edges, on any panel
+                if (Kind == SelectKind.Face) { ShowKind(); return; }
+                float pixels = PointPixels;
+                int point = -1;
                 IVertexEditable on = null;
                 for (int i = 0; i < panels.Count; i++)
                 {
-                    int v = panels[i].VertexAt(mouse, cam, ref pixels);
-                    if (v >= 0) { vertex = v; on = panels[i]; }
+                    int p = panels[i].PointAt(mouse, cam, ref pixels);
+                    if (p >= 0) { point = p; on = panels[i]; }
                 }
                 if (on == null) return;
                 EditClicked(on, true, add);
-                if (on.VertexEditing) on.SelectVertex(vertex, add);
+                if (on.VertexEditing) on.SelectPoint(point, add);
                 return;
             }
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
@@ -377,7 +430,7 @@ namespace BDArmoryProcPanels
             if (clicked == null) return;
 
             EditClicked(clicked, !add || !clicked.VertexEditing || face >= 0, add);
-            if (face >= 0 && clicked.VertexEditing) clicked.SelectFace(face, add);
+            if (Kind == SelectKind.Face && clicked.VertexEditing) clicked.SelectFace(face, add);
         }
 
         static void EditClicked(IVertexEditable clicked, bool on, bool add)
@@ -422,10 +475,14 @@ namespace BDArmoryProcPanels
             buttonSiblings = row.childCount;
             float step = root.localPosition.x - Tool("rotateButton").transform.localPosition.x;
             List<Vector3> tools = new List<Vector3>();
+            otherTools.Clear();
             for (int i = 0; i < row.childCount; i++)
             {
                 Transform t = row.GetChild(i);
-                if (t != button.transform && t.GetComponent<Toggle>() != null) tools.Add(t.localPosition);
+                Toggle tool = t.GetComponent<Toggle>();
+                if (t == button.transform || tool == null) continue;
+                tools.Add(t.localPosition);
+                otherTools.Add(tool);
             }
             int before;
             button.transform.localPosition = AfterLast(tools, root.localPosition, step, out before);

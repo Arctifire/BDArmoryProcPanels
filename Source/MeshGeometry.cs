@@ -789,17 +789,47 @@ namespace BDArmoryProcPanels
             return map;
         }
 
-        // Deletes only the faces whose vertices are all selected (keeps the vertices).
-        public static int DeleteFaces(List<List<int>> faces, HashSet<int> sel)
+        // Deletes faces. Their vertices stay, and so do their edges, as loose ones.
+        public static int DeleteFaces(List<List<int>> faces, Predicate<List<int>> which)
         {
-            int removed = 0;
-            for (int f = faces.Count - 1; f >= 0; f--)
+            List<List<int>> removed = faces.FindAll(f => f.Count > 2 && which(f));
+            faces.RemoveAll(removed.Contains);
+            for (int f = 0; f < removed.Count; f++) KeepEdges(faces, removed[f], null);
+            return removed.Count;
+        }
+
+        // Deletes edges, along with the faces on them. The vertices stay, and so do the other edges of those faces,
+        // as loose ones. Returns the number of edges deleted.
+        public static int DeleteEdges(List<List<int>> faces, Func<int, int, bool> which)
+        {
+            HashSet<long> edges = new HashSet<long>();
+            List<List<int>> removed = new List<List<int>>();
+            for (int f = 0; f < faces.Count; f++)
             {
-                bool all = true;
-                for (int j = 0; j < faces[f].Count; j++) if (!sel.Contains(faces[f][j])) { all = false; break; }
-                if (all) { faces.RemoveAt(f); removed++; }
+                bool hit = false;
+                for (int j = 0; j < faces[f].Count; j++)
+                {
+                    int a = faces[f][j], b = faces[f][(j + 1) % faces[f].Count];
+                    if (!which(a, b)) continue;
+                    edges.Add(PickedItems.EdgeKey(a, b));
+                    hit = true;
+                }
+                if (hit) removed.Add(faces[f]);
             }
-            return removed;
+            faces.RemoveAll(removed.Contains);
+            for (int f = 0; f < removed.Count; f++) KeepEdges(faces, removed[f], which);
+            return edges.Count;
+        }
+
+        // Adds the edges of a removed face that no other face has, except the deleted ones.
+        static void KeepEdges(List<List<int>> faces, List<int> face, Func<int, int, bool> deleted)
+        {
+            for (int j = 0; j < face.Count; j++)
+            {
+                int a = face[j], b = face[(j + 1) % face.Count];
+                if (deleted != null && deleted(a, b)) continue;
+                if (!HasEdge(faces, a, b)) faces.Add(new List<int> { a, b });
+            }
         }
 
         // Blender-style extrude: duplicates the selected vertices and joins each selected edge (two selected
