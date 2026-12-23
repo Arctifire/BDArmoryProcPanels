@@ -23,7 +23,9 @@ namespace BDArmoryProcPanels
     {
         bool VertexEditing { get; set; }
         Part EditedPart { get; }
-        bool WantsFaceKey { get; } // F would make a face
+        bool WantsFaceKey { get; } // F would make an edge or a face
+        int FaceAt(Ray ray, out float distance); // the face it hits first, or -1
+        void SelectFace(int face, bool add);
     }
 
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
@@ -247,7 +249,7 @@ namespace BDArmoryProcPanels
         }
 
         // ---------- absolute / local ----------
-        // The move tool's own button and key (F). Three or more selected mesh vertices keep F for making a face.
+        // The move tool's own button and key (F). Mesh vertices that can make a new edge or face keep F for that.
         void UpdateCoordSpace()
         {
             GameObject b = Editor.coordSpaceBtn.gameObject;
@@ -277,6 +279,7 @@ namespace BDArmoryProcPanels
 
         // ---------- choosing the panel ----------
         // A click on a panel edits that one instead; Shift-click adds it or takes it away.
+        // On a mesh panel it also selects the face; there, Shift-click adds or takes away the face.
         void PickPanel()
         {
             Vector2 mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
@@ -292,16 +295,30 @@ namespace BDArmoryProcPanels
 
             RaycastHit hit;
             Camera cam = Editor.editorCamera != null ? Editor.editorCamera : Camera.main;
-            if (!Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition), out hit, 5000f, 1 | 4 | 0x200000, QueryTriggerInteraction.Ignore)) return;
-            Part p = hit.collider.GetComponentInParent<Part>();
+            Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             IVertexEditable clicked = null;
-            for (int i = 0; i < panels.Count && clicked == null; i++) if (panels[i].EditedPart == p) clicked = panels[i];
+            float nearest = float.MaxValue;
+            if (Physics.Raycast(ray, out hit, 5000f, 1 | 4 | 0x200000, QueryTriggerInteraction.Ignore))
+            {
+                Part p = hit.collider.GetComponentInParent<Part>();
+                for (int i = 0; i < panels.Count && clicked == null; i++) if (panels[i].EditedPart == p) clicked = panels[i];
+                nearest = hit.distance + 0.005f; // a face and its hitbox are in the same place, give or take rounding
+            }
+            // A mesh's hitboxes can be simpler than what's drawn, so go by what's drawn.
+            int face = -1;
+            for (int i = 0; i < panels.Count; i++)
+            {
+                float d;
+                int f = panels[i].FaceAt(ray, out d);
+                if (f >= 0 && (d < nearest || (face < 0 && panels[i] == clicked))) { nearest = d; face = f; clicked = panels[i]; }
+            }
             if (clicked == null) return;
 
             bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool on = !add || !clicked.VertexEditing;
+            bool on = !add || !clicked.VertexEditing || face >= 0;
             if (!add) for (int i = 0; i < panels.Count; i++) if (panels[i] != clicked && panels[i].VertexEditing) SetEditing(panels[i], false);
             SetEditing(clicked, on);
+            if (face >= 0 && clicked.VertexEditing) clicked.SelectFace(face, add);
         }
 
         static void SetEditing(IVertexEditable p, bool on) { p.VertexEditing = on; Toggled(p); }

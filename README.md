@@ -30,13 +30,14 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
 **6** with Stapler. You can set another key in `Settings.cfg`.
 
 * **Click** a freeform, N-gon or mesh panel to show its handles. **Shift-click** another one to edit both.
+  On a mesh panel, the click also selects the face under the cursor.
 * Clicks never pick up, copy or place parts in this mode. Pick another mode to go back to building, which hides the handles.
 * **Edit shape** and **Edit mesh** in a panel's right-click menu do the same as clicking it, and switch to this mode.
 * **Angle snap** (the editor's own button, or **C**) turns vertex snapping on and off. With it on, a vertex you drag or add
   snaps to nearby vertices, and **Ctrl** snaps to a 5 cm grid. With it off, nothing snaps.
 * The arrows are the ones from the editor's Move tool, and so is the **Absolute / Local** button. **Local** arrows follow the
-  panel's own axes, and **Absolute** ones follow the editor's. **F** switches between them, except while three or more mesh
-  vertices are selected, when F makes a face.
+  panel's own axes, and **Absolute** ones follow the editor's. **F** switches between them, except while the
+  selected mesh vertices can make a new edge (two of them) or face (three or more), when F makes that.
 
 ## Editing the flat panels
 Click the panel in Vertex mode:
@@ -70,8 +71,9 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 * **Press and drag:** pressing on a vertex or edge handle selects it and starts dragging it straight
   away, in one motion. Pressing on a handle that's already part of the selection drags the whole
   selection. A press without moving just selects.
+* **Click a face** to select all of its vertices. **Shift-click** adds a face to the selection or removes it.
 * **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
-* **Clicking away**, anywhere that isn't a handle, an arrow or the UI, clears the selection and hides the arrows.
+* **Clicking away**, anywhere that isn't a face, a handle, an arrow or the UI, clears the selection and hides the arrows.
 * The **three axis arrows** (red X, green Y, blue Z) and the centre handle sit on the selection.
   Only one set exists at a time, on the mesh part you last pressed. Faces, extrude, merge, delete and
   the X/Y/Z fields work on the selection.
@@ -89,13 +91,15 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 * **Keys** work with the cursor over the 3D view:
   * **N** adds a vertex under the cursor. With angle snap on it snaps to a nearby vertex, otherwise it lands on the surface
     under the cursor, otherwise on a plane through the selection that faces the camera.
-  * **F** makes a face from the selected vertices (three or more), in click order. If that order would cross itself,
+  * **F** with two vertices selected makes an edge between them. Edges have no armour of their own: extrude them (**E**)
+    or build faces on them.
+  * **F** with three or more makes a face from them, in click order. If that order would cross itself,
     the vertices are sorted around their centre.
   * **E** extrudes: it copies the selection and joins selected edges to the copies with new faces.
     Then drag an arrow to pull it out.
   * **M** merges the selected vertices.
   * **Delete** removes them along with their faces.
-  The same actions are buttons in the menu, plus **Delete faces only**, **Select all** and **Select none**.
+  The same actions are buttons in the menu, plus **Delete faces only** (which also deletes edges that aren't part of a face), **Select all** and **Select none**.
 * The faces become one continuous plate of the BDArmory armour thickness, like Blender's Solidify
   with even thickness. Every vertex is pushed out along the average of the faces around it, so folds
   and joins between faces have no gaps. The plate stays the full thickness where faces meet at an

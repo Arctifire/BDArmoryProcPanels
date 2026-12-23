@@ -153,6 +153,8 @@ namespace BDArmoryProcPanels
         Vector2 dragStep;                        // how corners move across the panel per metre along it
         readonly bool[] shownAxes = new bool[3];
         public bool WantsFaceKey { get { return false; } }
+        public int FaceAt(Ray ray, out float distance) { distance = float.MaxValue; return -1; } // only mesh panels have faces to pick
+        public void SelectFace(int face, bool add) { }
         List<Vector2> dragStartOffsets, dragStartDisplay;
         List<Vector3> snapTargets = new List<Vector3>();
         GameObject snapMarker;

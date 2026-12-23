@@ -72,7 +72,7 @@ namespace BDArmoryProcPanels
         [KSPEvent(guiActiveEditor = true, guiName = "Use this hitbox on all mesh panels")] public void EvHitboxAll() { CopyHitboxToAll(); }
 
         [KSPEvent(guiActiveEditor = true, guiName = "Add vertex (N)")] public void EvAddVertex() { AddVertexAt(SelectionCentroid() + new Vector3(0.1f, 0, 0)); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Make face (F)")] public void EvMakeFace() { MakeFace(); }
+        [KSPEvent(guiActiveEditor = true, guiName = "Make edge / face (F)")] public void EvMakeFace() { MakeFace(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Extrude (E)")] public void EvExtrude() { Extrude(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Merge selected (M)")] public void EvMerge() { MergeSelected(); }
         [KSPEvent(guiActiveEditor = true, guiName = "Delete faces only")] public void EvDeleteFaces() { DeleteFacesOnly(); }
@@ -126,7 +126,32 @@ namespace BDArmoryProcPanels
         float cSelX, cSelY, cSelZ;
         int lastSymCount = -1;
 
-        public bool WantsFaceKey { get { return editMesh && selection.Count >= 3; } }
+        public bool WantsFaceKey { get { return editMesh && selection.Count >= 2 && !(selection.Count == 2 ? MeshGeometry.HasEdge(faces, selection[0], selection[1]) : IsFace(selection)); } }
+
+        MeshData shell; // the plate as drawn, to find the face under the cursor
+
+        public int FaceAt(Ray ray, out float distance)
+        {
+            Transform model = ModelRoot();
+            distance = float.MaxValue;
+            // the direction isn't normalised, so the distance is still in world metres
+            return shell == null ? -1 : MeshGeometry.FaceAt(shell, model.InverseTransformPoint(ray.origin), model.InverseTransformVector(ray.direction), out distance);
+        }
+
+        public void SelectFace(int face, bool add)
+        {
+            if (face < 0 || face >= faces.Count) return;
+            EditorHandles.GizmoOwner = this;
+            ClickSelect(faces[face].ToArray(), add);
+            TargetToSelection();
+        }
+
+        bool IsFace(List<int> ids)
+        {
+            HashSet<int> set = new HashSet<int>(ids);
+            for (int i = 0; i < faces.Count; i++) if (faces[i].Count == ids.Count && set.SetEquals(faces[i])) return true;
+            return false;
+        }
 
         // =====================================================================
         public override void OnLoad(ConfigNode node)
@@ -302,15 +327,20 @@ namespace BDArmoryProcPanels
 
         void MakeFace()
         {
-            if (selection.Count < 3) { Message("select 3 or more vertices to make a face"); return; }
+            if (selection.Count < 2) { Message("select 2 vertices to make an edge, or 3 or more to make a face"); return; }
+            if (selection.Count == 2)
+            {
+                if (MeshGeometry.HasEdge(faces, selection[0], selection[1])) { Message("that edge already exists"); return; }
+                faces.Add(new List<int>(selection));
+                Commit();
+                return;
+            }
             List<int> f = MeshGeometry.OrderFace(verts, selection);
-            HashSet<int> fs = new HashSet<int>(f);
-            for (int i = 0; i < faces.Count; i++)
-                if (faces[i].Count == f.Count && fs.SetEquals(faces[i])) { Message("that face already exists"); return; }
+            if (IsFace(f)) { Message("that face already exists"); return; }
             List<Vector3> p = new List<Vector3>();
             for (int i = 0; i < f.Count; i++) p.Add(verts[f[i]]);
             if (MeshGeometry.FaceArea(p) < 1e-8f) { Message("those vertices are in a line"); return; }
-            faces.Add(f);
+            MeshGeometry.AddFace(faces, f);
             Commit();
         }
 
@@ -349,7 +379,7 @@ namespace BDArmoryProcPanels
         void DeleteFacesOnly()
         {
             int n = MeshGeometry.DeleteFaces(faces, new HashSet<int>(selection));
-            if (n == 0) { Message("no face has all its corners selected"); return; }
+            if (n == 0) { Message("no face or edge has all its corners selected"); return; }
             Commit();
         }
 
@@ -365,7 +395,7 @@ namespace BDArmoryProcPanels
         {
             Vector3 c = SelectionCentroid();
             selX = cSelX = c.x; selY = cSelY = c.y; selZ = cSelZ = c.z;
-            meshInfo = verts.Count + " vertices, " + faces.Count + " faces, " + selection.Count + " selected";
+            meshInfo = verts.Count + " vertices, " + faces.FindAll(f => f.Count > 2).Count + " faces, " + selection.Count + " selected";
             UpdateFieldVisibility();
         }
 
@@ -848,6 +878,7 @@ namespace BDArmoryProcPanels
             List<Vector3[]> tris = new List<Vector3[]>();
             float area = MeshGeometry.BuildShell(verts, faces, t, uvScale, md, tris, HitboxLimit); // one continuous plate, no gaps
 
+            shell = md;
             Mesh old = meshFilter.sharedMesh;
             meshFilter.sharedMesh = md.ToMesh(MeshObjectName);
             if (old != null && old.name == MeshObjectName) Destroy(old);

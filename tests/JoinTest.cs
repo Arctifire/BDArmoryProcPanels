@@ -33,5 +33,14 @@ static class JoinTest {
   // Moebius strip
   var sb=new System.Text.StringBuilder(); var fb=new System.Text.StringBuilder(); int N=16; for(int i=0;i<N;i++){ double a=i*2*Math.PI/N, b=a/2; for(int s=-1;s<=1;s+=2){ double R=2+0.5*s*Math.Cos(b); sb.Append(string.Format(CultureInfo.InvariantCulture,"{0:0.#####},{1:0.#####},{2:0.#####};",R*Math.Cos(a),0.5*s*Math.Sin(b),R*Math.Sin(a))); } int j=(i+1)%N; bool w=j==0; fb.Append((2*i)+" "+(2*i+1)+" "+(2*j+(w?0:1))+" "+(2*j+(w?1:0))+(i<N-1?";":"")); }
   Case("twisted loop", sb.ToString().TrimEnd(';'), fb.ToString(), 0.05f, 1f);
+  // clicking a face: the first one the ray hits, from either side or on its edge wall
+  var pv=MeshGeometry.ParseVerts("0,0,0;1,0,0;1,0,1;0,0,1;2,1,0;2,1,1"); var pf=MeshGeometry.ParseFaces("0 1 2 3;1 4 5 2",6); var pm=new MeshData(); MeshGeometry.BuildShell(pv,pf,0.1f,1,pm,null); float d;
+  Func<float,float,float,float,float,float,int> at=(x,y,z,dx,dy,dz)=>MeshGeometry.FaceAt(pm,new Vector3(x,y,z),new Vector3(dx,dy,dz),out d);
+  Check(pm.face.Count==pm.t.Count/3,"every drawn triangle knows its face");
+  Check(at(0.5f,3,0.4f,0,-1,0)==0&&at(0.5f,-3,0.4f,0,1,0)==0,"flat face picked from above and below");
+  Check(at(1.5f,3,0.4f,0,-1,0)==1,"sloping face picked");
+  Check(at(-2,0,0.5f,1,0,0)==0&&at(-2,0.6f,0.5f,1,0,0)==1,"edge wall picks its own face; the slope behind is picked over it");
+  Check(at(5,3,0.4f,0,-1,0)==-1&&at(0.5f,3,0.4f,0,1,0)==-1,"nothing beside the plate or behind the camera");
+  MeshGeometry.FaceAt(pm,new Vector3(0.5f,3.05f,0.4f),new Vector3(0,-2,0),out d); Check(Math.Abs(d-1.5f)<1e-4f,"distance is in lengths of the direction");
   Console.WriteLine(fails==0?"ALL PASSED":fails+" FAILURES");
  }}

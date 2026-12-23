@@ -14,6 +14,8 @@ namespace BDArmoryProcPanels
         public List<Vector3> n = new List<Vector3>();
         public List<Vector2> uv = new List<Vector2>();
         public List<int> t = new List<int>();
+        public List<int> face = new List<int>(); // BuildShell: which face each triangle comes from
+        public int currentFace = -1;
 
         public Mesh ToMesh(string name)
         {
@@ -74,7 +76,7 @@ namespace BDArmoryProcPanels
                     int k;
                     if (int.TryParse(tok, NumberStyles.Integer, CultureInfo.InvariantCulture, out k) && k >= 0 && k < vertCount && !f.Contains(k)) f.Add(k);
                 }
-                if (f.Count >= 3) faces.Add(f);
+                if (f.Count >= 2) faces.Add(f); // two corners: an edge without a face
             }
             return faces;
         }
@@ -258,6 +260,26 @@ namespace BDArmoryProcPanels
             Vector3 nrm = Vector3.Cross(md.v[b] - md.v[a], md.v[c] - md.v[a]);
             if (Vector3.Dot(nrm, want) < 0) { int t = b; b = c; c = t; }
             md.t.Add(a); md.t.Add(b); md.t.Add(c);
+            md.face.Add(md.currentFace);
+        }
+
+        // The face a ray hits first on a BuildShell plate, or -1. distance is in lengths of dir.
+        public static int FaceAt(MeshData md, Vector3 origin, Vector3 dir, out float distance)
+        {
+            distance = float.MaxValue;
+            int found = -1;
+            for (int i = 0; i < md.face.Count; i++)
+            {
+                Vector3 a = md.v[md.t[i * 3]], e1 = md.v[md.t[i * 3 + 1]] - a, e2 = md.v[md.t[i * 3 + 2]] - a;
+                Vector3 p = Vector3.Cross(dir, e2);
+                float det = Vector3.Dot(e1, p);
+                if (det == 0) continue;
+                Vector3 s = origin - a, q = Vector3.Cross(s, e1);
+                float u = Vector3.Dot(s, p) / det, v = Vector3.Dot(dir, q) / det, d = Vector3.Dot(e2, q) / det;
+                if (u < 0 || v < 0 || u + v > 1 || d <= 0 || d >= distance) continue;
+                distance = d; found = md.face[i];
+            }
+            return found;
         }
 
         // ---------- solid shell (no gaps) ----------
@@ -279,6 +301,7 @@ namespace BDArmoryProcPanels
             // 1. triangulate each face in its own plane; remember the face's UV frame
             HashSet<string> made = new HashSet<string>();
             List<int[]> tris = new List<int[]>();
+            List<int> faceOf = new List<int>();
             List<Vector3[]> frames = new List<Vector3[]>(); // o, U, V per triangle (for UVs)
             for (int f = 0; f < faces.Count; f++)
             {
@@ -298,6 +321,7 @@ namespace BDArmoryProcPanels
                     int lo = Math.Min(a, Math.Min(b, c)), hi = Math.Max(a, Math.Max(b, c));
                     if (!made.Add(lo + " " + (a + b + c - lo - hi) + " " + hi)) continue; // two faces on the same corners
                     tris.Add(new[] { a, b, c });
+                    faceOf.Add(f);
                     frames.Add(new[] { o, U, V });
                 }
             }
@@ -422,6 +446,7 @@ namespace BDArmoryProcPanels
             {
                 Vector3 o = frames[t][0], U = frames[t][1], V = frames[t][2];
                 int a = tris[t][0], b = tris[t][1], c = tris[t][2];
+                md.currentFace = faceOf[t];
                 AddSkinTri(md, top[a], top[b], top[c], tn[t], o, U, V, uvScale);
                 AddSkinTri(md, bot[a], bot[c], bot[b], -tn[t], o, U, V, uvScale);
             }
@@ -435,7 +460,7 @@ namespace BDArmoryProcPanels
             else if (hulls != null && hitboxes != Hitboxes.Exact) hulls.RemoveAll(x => !HullHasVolume(x));
 
             // 5. side walls on open edges only
-            foreach (int[] s in sharp) AddBevel(md, verts, tris, top, bot, s, uvScale);
+            foreach (int[] s in sharp) { md.currentFace = faceOf[s[0]]; AddBevel(md, verts, tris, top, bot, s, uvScale); }
             float run = 0;
             foreach (KeyValuePair<long, List<int>> kv in edgeTris)
             {
@@ -452,6 +477,7 @@ namespace BDArmoryProcPanels
                 if (len < 1e-7f) continue;
                 Vector3 outward = Vector3.Cross(dir, tn[t]).normalized;
                 if (Vector3.Dot(outward, verts[a] - verts[other]) < 0) outward = -outward;
+                md.currentFace = faceOf[t];
                 int s0 = md.v.Count;
                 md.v.Add(bot[a]); md.v.Add(bot[b]); md.v.Add(top[b]); md.v.Add(top[a]);
                 for (int k = 0; k < 4; k++) md.n.Add(outward);
@@ -792,9 +818,30 @@ namespace BDArmoryProcPanels
                     faces.Add(new List<int> { b, a, copy[a], copy[b] });
                 }
             }
+            // loose edges that were extruded are sides of the new faces now
+            faces.RemoveAll(e => e.Count == 2 && copy.ContainsKey(e[0]) && copy.ContainsKey(e[1]));
             List<int> result = new List<int>();
             for (int i = 0; i < sel.Count; i++) result.Add(copy[sel[i]]);
             return result;
+        }
+
+        public static bool HasEdge(List<List<int>> faces, int a, int b)
+        {
+            for (int f = 0; f < faces.Count; f++)
+                for (int j = 0; j < faces[f].Count; j++)
+                {
+                    int x = faces[f][j], y = faces[f][(j + 1) % faces[f].Count];
+                    if ((x == a && y == b) || (x == b && y == a)) return true;
+                }
+            return false;
+        }
+
+        // Adds a face. Loose edges along its sides become part of it.
+        public static void AddFace(List<List<int>> faces, List<int> face)
+        {
+            List<List<int>> self = new List<List<int>> { face };
+            faces.RemoveAll(e => e.Count == 2 && HasEdge(self, e[0], e[1]));
+            faces.Add(face);
         }
 
         // Merges the selected vertices into one at their centroid; faces left with < 3 corners are dropped.
@@ -818,7 +865,7 @@ namespace BDArmoryProcPanels
                 }
                 while (nf.Count > 1 && nf[0] == nf[nf.Count - 1]) nf.RemoveAt(nf.Count - 1);
                 HashSet<int> uniq = new HashSet<int>(nf);
-                if (uniq.Count < 3) faces.RemoveAt(f); else faces[f] = nf;
+                if (uniq.Count < Math.Min(3, faces[f].Count)) faces.RemoveAt(f); else faces[f] = nf;
             }
             int[] map = DeleteVerts(verts, faces, others);
             return map[keep];

@@ -63,5 +63,15 @@ static class MeshTest {
   MeshGeometry.ClosestOnAxis(Vector3.zero, new Vector3(0,0,1), new Vector3(0,0,-5), new Vector3(0,0,1), out ok);
   Check(!ok, "arrow pointing straight at the camera: drag ignored (no jump)");
   Check(Near(MeshGeometry.PointSegment2D(new Vector2(5,3), new Vector2(0,0), new Vector2(10,0)),3) && Near(MeshGeometry.PointSegment2D(new Vector2(-4,3), new Vector2(0,0), new Vector2(10,0)),5), "arrow hit-test distance");
+  // loose edges
+  { var l_ev=MeshGeometry.ParseVerts("0,0,0;1,0,0;1,0,1;0,0,1"); var l_ef=MeshGeometry.ParseFaces("0 1;1 2 3",4);
+    Check(MeshGeometry.FormatFaces(l_ef)=="0 1;1 2 3","an edge saves and loads next to a face");
+    Check(MeshGeometry.HasEdge(l_ef,1,0)&&MeshGeometry.HasEdge(l_ef,3,1)&&!MeshGeometry.HasEdge(l_ef,0,2),"finds edges, loose or on a face, either way round");
+    var l_em=new MeshData(); float l_ea=MeshGeometry.BuildShell(l_ev,l_ef,0.1f,1,l_em,new List<Vector3[]>()); Check(Math.Abs(l_ea-0.5f)<1e-4f&&l_em.t.Count==8*3,"a loose edge adds no armour");
+    var l_only=new MeshData(); Check(MeshGeometry.BuildShell(l_ev,MeshGeometry.ParseFaces("0 1",4),0.1f,1,l_only,new List<Vector3[]>())==0&&l_only.v.Count==0,"only an edge: nothing to draw, no error");
+    MeshGeometry.AddFace(l_ef,new List<int>{0,1,3}); Check(MeshGeometry.FormatFaces(l_ef)=="1 2 3;0 1 3","a face takes over the loose edges on its sides");
+    var l_xv=MeshGeometry.ParseVerts("0,0,0;1,0,0"); var l_xf=MeshGeometry.ParseFaces("0 1",2); MeshGeometry.Extrude(l_xv,l_xf,new List<int>{0,1}); Check(l_xv.Count==4&&l_xf.Count==1&&l_xf[0].Count==4,"extruding a loose edge makes one face");
+    l_xv=MeshGeometry.ParseVerts("0,0,0;1,0,0;2,0,0"); l_xf=MeshGeometry.ParseFaces("0 1;1 2",3); MeshGeometry.Merge(l_xv,l_xf,new List<int>{0,1}); Check(MeshGeometry.FormatFaces(l_xf)=="0 1","merging an edge's ends removes it and keeps the next one");
+  }
   Console.WriteLine(fails==0?"ALL PASSED":fails+" FAILURES");
  }}

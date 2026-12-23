@@ -204,7 +204,7 @@ namespace BDArmoryProcPanels { public static class OverlayMaterial { public stat
 public static class GameSettings { public static bool VAB_USE_ANGLE_SNAP = true; }
 namespace BDArmoryProcPanels
 {
-    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } }
+    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } int FaceAt(UnityEngine.Ray r, out float d); void SelectFace(int f, bool add); }
     public static class VertexMode
     {
         public static bool CanEdit { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
