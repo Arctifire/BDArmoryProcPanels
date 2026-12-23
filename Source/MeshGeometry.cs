@@ -71,12 +71,13 @@ namespace BDArmoryProcPanels
             foreach (string item in s.Split(';'))
             {
                 List<int> f = new List<int>();
-                foreach (string tok in item.Split(' '))
+                string[] toks = item.Trim().Split(' ');
+                foreach (string tok in toks)
                 {
                     int k;
                     if (int.TryParse(tok, NumberStyles.Integer, CultureInfo.InvariantCulture, out k) && k >= 0 && k < vertCount && !f.Contains(k)) f.Add(k);
                 }
-                if (f.Count >= 2) faces.Add(f); // two corners: an edge without a face
+                if (f.Count >= 3 || (f.Count == 2 && toks.Length == 2)) faces.Add(f); // two corners: an edge without a face
             }
             return faces;
         }
