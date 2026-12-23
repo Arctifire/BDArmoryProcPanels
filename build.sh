@@ -5,6 +5,6 @@ set -e
 cd "$(dirname "$0")"
 refs=""
 for a in mscorlib System System.Core System.Xml Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.CoreModule \
-  UnityEngine.PhysicsModule UnityEngine.SharedInternalsModule UnityEngine.UI UnityEngine.IMGUIModule UnityEngine.TextRenderingModule \
+  UnityEngine.PhysicsModule UnityEngine.SharedInternalsModule UnityEngine.UI UnityEngine.UIModule UnityEngine.IMGUIModule UnityEngine.TextRenderingModule \
   UnityEngine.AnimationModule UnityEngine.InputLegacyModule KSPAssets; do refs="$refs -r:$MANAGED/$a.dll"; done
 mcs -nologo -nostdlib -noconfig -target:library -optimize+ -out:GameData/BDArmoryProcPanels/Plugins/BDArmoryProcPanels.dll $refs -r:"$BDA" Source/*.cs

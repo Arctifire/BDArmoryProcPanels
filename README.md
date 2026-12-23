@@ -11,11 +11,11 @@ This is the standard BDArmory panel with its size limits taken off and wing cont
   root width of 0 makes a triangle.
 * **Flip shape** mirrors the panel. Use it when one panel of a mirror-symmetry pair comes out
   backwards. It only affects the panel you click.
-* **Edit shape** lets you move any of the four corners, or any of the four edges, on its own.
+* **Vertex mode** lets you move any of the four corners, or any of the four edges, on its own.
 
 ## BD N-gon Armor Panel
 * **Sides** (3–48), **Width**, **Length** and **Rotation**. Use 32 or more sides for a disc.
-* **Edit shape** lets you move any vertex or any edge on its own.
+* **Vertex mode** lets you move any vertex or any edge on its own.
 
 ## Sliders
 The size and offset sliders are stepped on a log scale. Each notch to the right is a bigger value,
@@ -24,21 +24,32 @@ by 0.2, then 5.0–9.5 by 0.5. So a 0.01–32 m slider reads 0.01, 0.011 … 0.1
 and the signed sliders (tip offset, vertex offsets) mirror that around 0. Turn on KSP's # (numeric)
 slider mode to type an exact value instead.
 
-## Edit shape (both panels)
-Turn **Edit shape** on. The panels then work the same way as the mesh armour:
+## Vertex mode
+Vertices are edited in their own build mode, next to Place, Move, Rotate and Root. Its button sits after the last tool in
+the row, so it comes after Stapler's when Stapler is installed. The key is the number of its place in the row: **5**, or
+**6** with Stapler. You can set another key in `Settings.cfg`.
+
+* **Click** a freeform, N-gon or mesh panel to show its handles. **Shift-click** another one to edit both.
+* Clicks never pick up, copy or place parts in this mode. Pick another mode to go back to building, which hides the handles.
+* **Edit shape** and **Edit mesh** in a panel's right-click menu do the same as clicking it, and switch to this mode.
+* **Angle snap** (the editor's own button, or **C**) turns vertex snapping on and off. With it on, a vertex you drag or add
+  snaps to nearby vertices, and **Ctrl** snaps to a 5 cm grid. With it off, nothing snaps.
+* The arrows are the ones from the editor's Move tool.
+
+## Editing the flat panels
+Click the panel in Vertex mode:
 * Every corner has a handle (yellow) and every edge has one at its midpoint (cyan). **Hovering** only
   brightens a handle.
 * **Press and drag** a handle to select it and move it in one motion. An edge handle selects both of
   its corners. Pressing a handle that's already selected drags the whole selection.
 * **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
   **Clicking away** clears the selection.
-* **Arrows:** red X and blue Z arrows plus a white centre handle sit on the selection. The panels are
-  flat, so there's no Y arrow. Drag an arrow to move along that axis, or the centre to move freely
-  across the panel. Only one set of arrows exists at a time, across all armour parts.
-* While dragging, **Alt** gives 1/10 speed, **Ctrl** a 5 cm grid and **Shift** no snapping at all.
-  Without Shift, dragged corners snap to the vertices of other armour panels and mesh armour on the
-  craft, using the closest point on this panel's plane, and a green marker shows the snap.
-  Right-click or Esc cancels a drag.
+* **Arrows:** drag a red X or blue Z arrow to move the selection along that axis, or the centre to move it freely
+  across the panel. The panels are flat, so there's no Y arrow. Only one set of arrows exists at a time, across all
+  armour parts.
+* While dragging, **Alt** gives 1/10 speed. With angle snap on, dragged corners snap to the vertices of other armour
+  panels and mesh armour on the craft, using the closest point on this panel's plane, and a green marker shows the
+  snap. **Ctrl** snaps to a 5 cm grid and **Shift** turns snapping off while you hold it. Right-click or Esc cancels a drag.
 * If a move would make two edges cross, the drag stops at the last valid position.
 * The PAW still has **Select**, **Move** (vertex/edge), **Offset X / Z** (vertex mode) or
   **Push out / Slide** (edge mode) for exact values. **Reset selected** and **Reset whole shape**
@@ -49,8 +60,7 @@ top of them. Concave shapes such as stars, notches and L-shapes work, and their 
 A slider edit that would make two edges cross is undone, and a message explains why.
 
 ## BD Mesh Armor
-Armour you model yourself, like edit mode in Blender, all in one part. Turn on **Edit mesh** in its
-right-click menu:
+Armour you model yourself, like edit mode in Blender, all in one part. Click it in Vertex mode:
 
 * **Vertices** have yellow handles, and **every edge** has a cyan handle at its midpoint.
 * **Hovering** a handle only makes it brighter. It never selects anything or moves the arrows.
@@ -59,22 +69,22 @@ right-click menu:
   selection. A press without moving just selects.
 * **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
 * **Clicking away**, anywhere that isn't a handle, an arrow or the UI, clears the selection and hides the arrows.
-* The **three axis arrows** (red X, green Y, blue Z) and the white centre handle sit on the selection.
+* The **three axis arrows** (red X, green Y, blue Z) and the centre handle sit on the selection.
   Only one set exists at a time, on the mesh part you last pressed. Faces, extrude, merge, delete and
   the X/Y/Z fields work on the selection.
 * **Dragging an arrow** moves the selection along that axis.
   * Movement is continuous, with no steps, down to fractions of a millimetre.
-  * Hold **Alt** for 1/10 speed, **Ctrl** for a 5 cm grid and **Shift** for no snapping at all.
-  * Near another vertex it slides to the point on the axis closest to it (green marker). Hold **Shift**
-    to stop that.
+  * Hold **Alt** for 1/10 speed.
+  * With angle snap on, near another vertex it slides to the point on the axis closest to it (green marker). **Ctrl**
+    snaps to a 5 cm grid. Hold **Shift** to stop all snapping. With angle snap off, nothing snaps.
   * Press right-click or Esc to cancel a drag.
-* **Centre handle (white)** where the arrows meet: drag it to move the selection freely across the
-  screen plane. Alt, Ctrl and Shift work as they do on the arrows. Near another vertex, the closest
+* **Centre handle** where the arrows meet: drag it to move the selection freely across the
+  screen plane. Alt, Ctrl and Shift work as they do on the arrows. With angle snap on, near another vertex, the closest
   selected vertex snaps exactly onto it.
 * **Selection X / Y / Z** fields show where the selection is. Slide them, or turn on KSP's # numeric
   mode and type exact coordinates. The selection moves by the difference.
 * **Keys** work with the cursor over the 3D view:
-  * **N** adds a vertex under the cursor. It snaps to a nearby vertex, otherwise it lands on the surface
+  * **N** adds a vertex under the cursor. With angle snap on it snaps to a nearby vertex, otherwise it lands on the surface
     under the cursor, otherwise on a plane through the selection that faces the camera.
   * **F** makes a face from the selected vertices, in click order. If that order would cross itself,
     the vertices are sorted around their centre.
@@ -113,8 +123,8 @@ right-click menu:
 To turn an OBJ or STL model into mesh armour, use the separate **SlopForge** mod.
 
 ## Draggers
-Handles, arrows and wireframes are drawn on top of everything, so you can always see them through
-the armour. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
+Handles and wireframes are drawn on top of everything, so you can always see them through
+the armour. The arrows are drawn the way the editor's Move tool draws them. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
 and pressing it again (**Show all draggers**) brings them back. The sliders keep working while
 they're hidden. You can change the hotkey in `Settings.cfg`.
 

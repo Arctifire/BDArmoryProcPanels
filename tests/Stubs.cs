@@ -29,6 +29,7 @@ namespace UnityEngine
         public static Vector3 right { get { return new Vector3(1, 0, 0); } }
         public static Vector3 down { get { return new Vector3(0, -1, 0); } }
         public float magnitude { get { return (float)Math.Sqrt(x * x + y * y + z * z); } }
+        public float sqrMagnitude { get { return x * x + y * y + z * z; } }
         public Vector3 normalized { get { float m = magnitude; return new Vector3(x / m, y / m, z / m); } }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
         public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
@@ -200,3 +201,21 @@ namespace BDArmoryProcPanels { public class UI_FloatStepLogRange : UI_FloatRange
 
 namespace BDArmory.Armor { public class BDAdjustableArmor : PartModule { public float Width = 1, Length = 1; public bool isTriangularPanel; } }
 namespace BDArmoryProcPanels { public static class OverlayMaterial { public static UnityEngine.Material Make(UnityEngine.Color c) { return null; } } }
+public static class GameSettings { public static bool VAB_USE_ANGLE_SNAP = true; }
+namespace BDArmoryProcPanels
+{
+    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } }
+    public static class VertexMode
+    {
+        public static bool CanEdit { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
+        public static void Register(IVertexEditable p) { } public static void Unregister(IVertexEditable p) { } public static void Toggled(IVertexEditable p) { }
+        public static void HandleHovered() { }
+    }
+    public class MoveGizmo
+    {
+        public const int X = 0, Y = 1, Z = 2, Centre = 3, None = -1;
+        public MoveGizmo(UnityEngine.Camera c, bool flat) { }
+        public void Show(UnityEngine.Vector3 p, UnityEngine.Quaternion r, UnityEngine.Camera c) { } public void Hide() { } public void Destroy() { }
+        public int Pick(UnityEngine.Vector2 m, UnityEngine.Camera c, float px) { return None; } public void Colour(int hot, bool drag) { }
+    }
+}

@@ -3,7 +3,7 @@
 //   * Freeform panel: procedural-wing sliders (span, root width, tip width, tip offset) with far looser
 //     limits than the stock panel, plus every corner can be moved on its own.
 //   * N-gon panel: 3-48 sides, width, length, rotation, and every vertex or edge can be moved on its own.
-// With Edit shape on, corners/edges can also be dragged with the mouse in the editor, and snap to the
+// In the editor's Vertex mode, corners/edges can also be dragged with the mouse, and snap to the
 // vertices of other armour panels (projected onto this panel's plane).
 // Concave shapes are fine: the visible mesh and the hitboxes follow the real outline.
 // Edges are not allowed to cross; an edit that would make them cross is undone.
@@ -22,7 +22,7 @@ using BDArmory.Armor;
 
 namespace BDArmoryProcPanels
 {
-    public class ModuleBDProcArmorPanel : PartModule
+    public class ModuleBDProcArmorPanel : PartModule, IVertexEditable
     {
         // ---------- config-only settings ----------
         [KSPField] public string shape = "Trapezoid";   // "Trapezoid" (freeform quad) or "Polygon"
@@ -79,8 +79,11 @@ namespace BDArmoryProcPanels
         [KSPField(isPersistant = true)] public string vertexOffsets = "";
 
         [KSPField(guiActiveEditor = true, guiName = "Edit shape"),
-            UI_Toggle(scene = UI_Scene.Editor, disabledText = "Off", enabledText = "On")]
+            UI_Toggle(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.None, disabledText = "Off", enabledText = "On")]
         public bool editShape = false;
+        bool lastEditShape;
+        public bool VertexEditing { get { return editShape; } set { editShape = lastEditShape = value; } }
+        public Part EditedPart { get { return part; } }
 
         [KSPField(guiActiveEditor = true, guiName = "Move"),
             UI_Toggle(scene = UI_Scene.Editor, disabledText = "Vertex", enabledText = "Edge")]
@@ -140,15 +143,13 @@ namespace BDArmoryProcPanels
         bool inputLocked;
         // selection: corner indices (an edge selects both its corners); arrows sit on it
         readonly List<int> selCorners = new List<int>();
-        const int AxisX = 0, AxisZ = 1, FreeMove = 2;
+        const int AxisX = MoveGizmo.X, AxisZ = MoveGizmo.Z, FreeMove = MoveGizmo.Centre;
         int dragMode = -1, hoverAxis = -1;       // which gizmo part is dragged / hovered
         bool dragMoved;
         Vector2 dragDownPos;
         float axisLastS, axisAccum;
-        GameObject gizmoRoot, gizmoCenter;
-        readonly GameObject[] gizmoArrows = new GameObject[2];
-        static Material gizmoX, gizmoZ, gizmoCentreMat, gizmoHot;
-        static readonly Vector3[] PanelAxes = { new Vector3(1, 0, 0), new Vector3(0, 0, 1) };
+        MoveGizmo gizmo;
+        static readonly Vector3[] PanelAxes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
         List<Vector2> dragStartOffsets, dragStartDisplay;
         List<Vector3> snapTargets = new List<Vector3>();
         GameObject snapMarker;
@@ -203,7 +204,11 @@ namespace BDArmoryProcPanels
             UpdateArmorStats();
             LoadSelectionIntoSliders();
             GameEvents.onVariantApplied.Add(OnVariantApplied);
-            if (HighLogic.LoadedSceneIsEditor) GameEvents.onEditorShipModified.Add(OnEditorShipModified);
+            if (HighLogic.LoadedSceneIsEditor)
+            {
+                GameEvents.onEditorShipModified.Add(OnEditorShipModified);
+                VertexMode.Register(this);
+            }
         }
 
         void OnDestroy()
@@ -211,7 +216,8 @@ namespace BDArmoryProcPanels
             SetLock(false);
             for (int i = 0; i < handles.Count; i++) if (handles[i] != null) Destroy(handles[i]);
             if (snapMarker != null) Destroy(snapMarker);
-            if (gizmoRoot != null) Destroy(gizmoRoot);
+            if (gizmo != null) gizmo.Destroy();
+            VertexMode.Unregister(this);
             if (ReferenceEquals(EditorHandles.GizmoOwner, this)) { EditorHandles.GizmoOwner = null; EditorHandles.OwnerAxisHovered = false; }
             GameEvents.onVariantApplied.Remove(OnVariantApplied);
             GameEvents.onEditorShipModified.Remove(OnEditorShipModified);
@@ -281,6 +287,7 @@ namespace BDArmoryProcPanels
         {
             if (!HighLogic.LoadedSceneIsEditor) return;
 
+            if (editShape != lastEditShape) { VertexMode.Toggled(this); lastEditShape = editShape; MonoUtilities.RefreshPartContextWindow(part); }
             UpdateDragging();
 
             if (cEdit != editShape || cEdges != editEdges || cSel != selected)
@@ -866,18 +873,18 @@ namespace BDArmoryProcPanels
         }
 
         // =====================================================================
-        // Mouse dragging (editor only, while "Edit shape" is on)
+        // Mouse dragging (editor only, in Vertex mode, while this panel is being edited)
         //
         // Handles are picked in screen space, not with colliders, so clicking one never picks up the part.
         // While the cursor is over a handle the editor's pick/place input is locked.
         // Drag moves the corner (or both ends of the edge) across the panel's top surface, continuously.
-        // Alt = 1/10 speed (fine), Ctrl = snap to the dragSnap grid, Shift = no snapping at all;
+        // Alt = 1/10 speed (fine). With the editor's angle snap on: Ctrl = snap to the dragSnap grid, Shift = no snapping at all;
         // right-click or Esc during a drag cancels it.
 
         void UpdateDragging()
         {
             if (Events["ToggleHandles"].guiName != EditorHandles.ButtonName) Events["ToggleHandles"].guiName = EditorHandles.ButtonName;
-            bool active = editShape && !EditorHandles.Hidden && lastOutline != null && EditorLogic.fetch != null && EditorLogic.SelectedPart == null;
+            bool active = editShape && VertexMode.CanEdit && !EditorHandles.Hidden && lastOutline != null && EditorLogic.fetch != null && EditorLogic.SelectedPart == null;
             Camera cam = active ? (EditorLogic.fetch.editorCamera != null ? EditorLogic.fetch.editorCamera : Camera.main) : null;
             if (!active || cam == null)
             {
@@ -885,7 +892,7 @@ namespace BDArmoryProcPanels
                 if (ReferenceEquals(EditorHandles.GizmoOwner, this)) { EditorHandles.GizmoOwner = null; EditorHandles.OwnerAxisHovered = false; }
                 hoverHandle = -1;
                 ShowHandles(false);
-                if (gizmoRoot != null) gizmoRoot.SetActive(false);
+                if (gizmo != null) gizmo.Hide();
                 HideSnapMarker();
                 SetLock(false);
                 return;
@@ -898,7 +905,6 @@ namespace BDArmoryProcPanels
             selCorners.RemoveAll(i => i >= nCorners);
             float y = TopY();
             EnsureHandles(hp.Count);
-            EnsureGizmo();
             Vector3 up = model.TransformDirection(Vector3.up).normalized;
             Vector2 m2 = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
             int best = -1;
@@ -924,32 +930,11 @@ namespace BDArmoryProcPanels
             int ha = -1;
             if (owner && selCorners.Count > 0)
             {
-                gizmoRoot.SetActive(true);
-                Vector3 c = model.TransformPoint(SelCentroidLocal(y));
-                float len = Mathf.Clamp(Vector3.Distance(cam.transform.position, c) * 0.12f, 0.05f, 20f);
-                Vector3 c2 = cam.WorldToScreenPoint(c);
-                float bestA = handlePickPixels;
-                for (int a = 0; a < 2; a++)
-                {
-                    Vector3 dir = model.TransformDirection(PanelAxes[a]).normalized;
-                    gizmoArrows[a].transform.position = c;
-                    gizmoArrows[a].transform.rotation = Quaternion.FromToRotation(Vector3.up, dir);
-                    gizmoArrows[a].transform.localScale = new Vector3(len, len, len);
-                    Vector3 tip = cam.WorldToScreenPoint(c + dir * len);
-                    if (c2.z > 0 && tip.z > 0)
-                    {
-                        Vector2 a2 = new Vector2(c2.x, c2.y), t2 = new Vector2(tip.x, tip.y);
-                        float d = MeshGeometry.PointSegment2D(m2, a2 + (t2 - a2) * 0.15f, t2);
-                        if (d < bestA) { bestA = d; ha = a; }
-                    }
-                }
-                float cs = len * 0.11f;
-                gizmoCenter.transform.position = c;
-                gizmoCenter.transform.rotation = model.rotation;
-                gizmoCenter.transform.localScale = new Vector3(cs, cs, cs);
-                if (c2.z > 0 && (new Vector2(c2.x, c2.y) - m2).magnitude < handlePickPixels * 1.2f) ha = FreeMove;
+                if (gizmo == null) gizmo = new MoveGizmo(cam, true);
+                gizmo.Show(model.TransformPoint(SelCentroidLocal(y)), model.rotation, cam);
+                ha = gizmo.Pick(m2, cam, handlePickPixels);
             }
-            else gizmoRoot.SetActive(false);
+            else if (gizmo != null) gizmo.Hide();
 
             bool overUI = EditorHandles.CursorOverWindow || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject());
             bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -1008,9 +993,8 @@ namespace BDArmoryProcPanels
                 if (r != null) r.sharedMaterial = isSel ? handleHotMat : (i == hoverHandle ? hover : normal);
             }
             int hotAxis = dragHandle >= 0 ? dragMode : hoverAxis;
-            SetTreeMat(gizmoArrows[AxisX], hotAxis == AxisX ? gizmoHot : gizmoX);
-            SetTreeMat(gizmoArrows[AxisZ], hotAxis == AxisZ ? gizmoHot : gizmoZ);
-            SetTreeMat(gizmoCenter, hotAxis == FreeMove ? gizmoHot : gizmoCentreMat);
+            if (gizmo != null) gizmo.Colour(hotAxis, dragHandle >= 0);
+            if (dragHandle >= 0 || hoverAxis >= 0 || hoverHandle >= 0) VertexMode.HandleHovered();
         }
 
         Vector3 SelCentroidLocal(float y)
@@ -1085,7 +1069,7 @@ namespace BDArmoryProcPanels
         void PanelDragStep(Camera cam, Transform model, float y)
         {
             bool fine = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);            // Alt = 1/10 speed
-            bool noSnap = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);      // Shift = no snapping at all
+            bool noSnap = !VertexMode.SnapOn || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift); // angle snap off, or Shift = no snapping at all
             bool grid = !noSnap && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
             Vector2 d;
             if (dragMode == FreeMove)
@@ -1147,52 +1131,6 @@ namespace BDArmoryProcPanels
             List<Vector2> cand = MoveCorners(dragStartOffsets, selCorners, d, BaseCount);
             if (FormatOffsets(cand) != vertexOffsets && IsValidOutline(BuildOutlineWith(cand)))
                 ApplyDragOffsets(cand); // an invalid position (edges crossing) is simply not taken
-        }
-
-        void EnsureGizmo()
-        {
-            if (gizmoX == null)
-            {
-                gizmoX = OverlayMaterial.Make(new Color(0.95f, 0.15f, 0.15f));
-                gizmoZ = OverlayMaterial.Make(new Color(0.2f, 0.4f, 1f));
-                gizmoCentreMat = OverlayMaterial.Make(new Color(0.9f, 0.9f, 0.9f));
-                gizmoHot = OverlayMaterial.Make(new Color(1f, 1f, 1f));
-            }
-            if (gizmoRoot != null) return;
-            gizmoRoot = new GameObject(HandleName + "_gizmo");
-            gizmoRoot.transform.SetParent(part.transform, true);
-            for (int a = 0; a < 2; a++)
-            {
-                GameObject arrow = new GameObject(HandleName + "_axis" + a);
-                arrow.transform.SetParent(gizmoRoot.transform, false);
-                GameObject shaft = GizmoPrim(PrimitiveType.Cylinder, arrow.transform);
-                shaft.transform.localPosition = new Vector3(0, 0.5f, 0);
-                shaft.transform.localScale = new Vector3(0.035f, 0.5f, 0.035f);
-                GameObject head = GizmoPrim(PrimitiveType.Cube, arrow.transform);
-                head.transform.localPosition = new Vector3(0, 1.02f, 0);
-                head.transform.localScale = new Vector3(0.1f, 0.12f, 0.1f);
-                gizmoArrows[a] = arrow;
-            }
-            gizmoCenter = GizmoPrim(PrimitiveType.Cube, gizmoRoot.transform);
-            gizmoCenter.transform.SetParent(gizmoRoot.transform, true);
-            gizmoRoot.SetActive(false);
-        }
-
-        GameObject GizmoPrim(PrimitiveType t, Transform parent)
-        {
-            GameObject g = GameObject.CreatePrimitive(t);
-            g.name = HandleName + "_prim";
-            Collider c = g.GetComponent<Collider>();
-            if (c != null) DestroyImmediate(c); // never pickable by the editor
-            g.transform.SetParent(parent, false);
-            return g;
-        }
-
-        static void SetTreeMat(GameObject g, Material m)
-        {
-            if (g == null || m == null) return;
-            Renderer[] rs = g.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < rs.Length; i++) if (rs[i].sharedMaterial != m) rs[i].sharedMaterial = m;
         }
 
         // Offsets after moving every selected corner by delta (unit tested).
@@ -1464,7 +1402,6 @@ namespace BDArmoryProcPanels
             List<GameObject> shown = new List<GameObject>();
             for (int i = 0; i < handles.Count; i++) if (handles[i] != null && handles[i].activeSelf) { shown.Add(handles[i]); handles[i].SetActive(false); }
             if (snapMarker != null && snapMarker.activeSelf) { shown.Add(snapMarker); snapMarker.SetActive(false); }
-            if (gizmoRoot != null && gizmoRoot.activeSelf) { shown.Add(gizmoRoot); gizmoRoot.SetActive(false); }
             DragCube cube = DragCubeSystem.Instance.RenderProceduralDragCube(part); // handles kept out of the drag cube
             for (int i = 0; i < shown.Count; i++) shown[i].SetActive(true);
             part.DragCubes.ClearCubes();
