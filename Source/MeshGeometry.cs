@@ -16,6 +16,8 @@ namespace BDArmoryProcPanels
         public List<int> t = new List<int>();
         public List<int> face = new List<int>(); // BuildShell: which face each triangle comes from
         public int currentFace = -1;
+        public List<int[]> middle = new List<int[]>(); // BuildShell: the faces without thickness, as triangles (three vertices, face)
+        public int[] same;                             // ...and for each vertex, the first one in the same place
 
         public Mesh ToMesh(string name)
         {
@@ -297,7 +299,7 @@ namespace BDArmoryProcPanels
             MeshData md, List<Vector3[]> hulls, int hitboxes = Hitboxes.Exact)
         {
             // 0. vertices in the same place (snapped together but not merged) count as one
-            int[] same = Weld(verts);
+            int[] same = md.same = Weld(verts);
 
             // 1. triangulate each face in its own plane; remember the face's UV frame
             HashSet<string> made = new HashSet<string>();
@@ -323,6 +325,7 @@ namespace BDArmoryProcPanels
                     if (!made.Add(lo + " " + (a + b + c - lo - hi) + " " + hi)) continue; // two faces on the same corners
                     tris.Add(new[] { a, b, c });
                     faceOf.Add(f);
+                    md.middle.Add(new[] { a, b, c, f });
                     frames.Add(new[] { o, U, V });
                 }
             }

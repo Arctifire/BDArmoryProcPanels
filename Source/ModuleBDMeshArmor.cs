@@ -106,11 +106,20 @@ namespace BDArmoryProcPanels
         readonly List<int[]> edges = new List<int[]>();
         GameObject snapMarker;
         MoveGizmo gizmo;
+        GameObject ghost;            // see-through copy of the plate, shown instead of it
+        MeshFilter ghostFilter;
+        MeshData ghostShell;         // the plate the copy was made from
+        Occlusion occlusion;
+        MeshData occlusionShell, hiddenShell; // the plates it, and the hidden handles, were worked out for
+        Vector3 occlusionEye;
+        bool wireSeeThrough;
+        float nextOcclusion;         // time
+        bool[] vertHidden = new bool[0], edgeHidden = new bool[0];
         const int FreeAxis = MoveGizmo.Centre; // "axis" index for the free-move centre handle
         // Only one set of arrows exists at a time, on the mesh part the cursor last pointed at.
         bool dragMoved;
         Vector2 dragDownPos;
-        static Material matVert, matEdge, matSel, matWire, matSnap, matVertHover, matEdgeHover;
+        static Material matVert, matEdge, matSel, matWire, matSnap, matVertHover, matEdgeHover, matGhost;
         bool inputLocked;
         string LockId { get { return "BDPP_MeshArmor_" + GetInstanceID(); } }
 
@@ -475,11 +484,14 @@ namespace BDArmoryProcPanels
             RebuildEdgeList();
             EnsureHandleCount(vHandles, verts.Count, matVert);
             EnsureHandleCount(eHandles, edges.Count, matEdge);
+            UpdateHidden(cam, model);
+            ShowGhost(VertexMode.SeeThrough);
             HashSet<int> sel = new HashSet<int>(selection);
             float bestV = pickPixels, bestE = pickPixels;
             int hv = -1, he = -1;
             for (int i = 0; i < verts.Count; i++)
             {
+                if (vertHidden[i]) { vHandles[i].SetActive(false); continue; }
                 Vector3 w = model.TransformPoint(verts[i]);
                 PlaceHandle(vHandles[i], w, cam, 0.010f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
@@ -487,6 +499,7 @@ namespace BDArmoryProcPanels
             }
             for (int i = 0; i < edges.Count; i++)
             {
+                if (edgeHidden[i]) { eHandles[i].SetActive(false); continue; }
                 Vector3 w = model.TransformPoint((verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f);
                 PlaceHandle(eHandles[i], w, cam, 0.007f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
@@ -953,7 +966,27 @@ namespace BDArmoryProcPanels
             RebuildEdgeList();
             List<Vector3> v = new List<Vector3>(verts);
             List<int> idx = new List<int>();
-            for (int i = 0; i < edges.Count; i++) { idx.Add(edges[i][0]); idx.Add(edges[i][1]); }
+            wireSeeThrough = VertexMode.SeeThrough;
+            if (wireSeeThrough || shell == null || shell.same == null)
+                for (int i = 0; i < edges.Count; i++) { idx.Add(edges[i][0]); idx.Add(edges[i][1]); }
+            else
+            {
+                // only the parts of each edge that aren't behind a face
+                PrepareOcclusion();
+                v.Clear();
+                int pieces = Mathf.Clamp(600 / Mathf.Max(edges.Count, 1), 1, 16);
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    int ia = edges[i][0], ib = edges[i][1];
+                    Vector3 a = verts[ia], step = (verts[ib] - a) / pieces;
+                    for (int k = 0; k < pieces; k++)
+                    {
+                        if (occlusion.Hidden(a + step * (k + 0.5f), ia, ib)) continue;
+                        idx.Add(v.Count); idx.Add(v.Count + 1);
+                        v.Add(a + step * k); v.Add(a + step * (k + 1));
+                    }
+                }
+            }
             Mesh old = wireFilter.sharedMesh;
             Mesh m = new Mesh();
             m.name = HandleName + "_wire";
@@ -962,6 +995,75 @@ namespace BDArmoryProcPanels
             m.RecalculateBounds();
             wireFilter.sharedMesh = m;
             if (old != null) Destroy(old);
+        }
+
+        void PrepareOcclusion()
+        {
+            if (occlusionShell != shell) { occlusion = new Occlusion(verts, faces, shell); occlusionShell = shell; }
+            occlusion.SetEye(occlusionEye);
+        }
+
+        // Finds the handles that are behind the armour, whenever the view or the mesh has changed.
+        void UpdateHidden(Camera cam, Transform model)
+        {
+            bool sized = vertHidden.Length == verts.Count && edgeHidden.Length == edges.Count;
+            Vector3 eye = model.InverseTransformPoint(cam.transform.position);
+            if (VertexMode.SeeThrough || shell == null || shell.same == null)
+            {
+                if (!sized || !wireSeeThrough) { vertHidden = new bool[verts.Count]; edgeHidden = new bool[edges.Count]; BuildWire(); }
+                return;
+            }
+            bool changed = wireSeeThrough || hiddenShell != shell || (eye - occlusionEye).magnitude > 1e-4f;
+            if (sized && (!changed || (!wireSeeThrough && Time.realtimeSinceStartup < nextOcclusion))) return;
+            float start = Time.realtimeSinceStartup;
+            occlusionEye = eye;
+            hiddenShell = shell;
+            BuildWire();
+            vertHidden = new bool[verts.Count];
+            edgeHidden = new bool[edges.Count];
+            for (int i = 0; i < verts.Count; i++) vertHidden[i] = occlusion.Hidden(verts[i], i, i);
+            for (int i = 0; i < edges.Count; i++) edgeHidden[i] = occlusion.Hidden((verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f, edges[i][0], edges[i][1]);
+            float took = Time.realtimeSinceStartup - start;
+            nextOcclusion = took > 0.002f ? start + took * 5 : 0; // big meshes: not every frame
+        }
+
+        // The see-through plate: a copy with simple shading, since the armour's own material can't be made transparent.
+        void ShowGhost(bool on)
+        {
+            if (on && matGhost == null) matGhost = OverlayMaterial.MakeGhost();
+            on = on && matGhost != null && shell != null && meshFilter != null && meshFilter.sharedMesh != null;
+            if (!on)
+            {
+                if (ghost == null || !ghost.activeSelf) return;
+                ghost.SetActive(false);
+                if (meshRenderer != null) meshRenderer.enabled = true;
+                return;
+            }
+            if (ghost == null)
+            {
+                ghost = new GameObject(HandleName + "_ghost");
+                ghost.transform.SetParent(ModelRoot(), false);
+                ghostFilter = ghost.AddComponent<MeshFilter>();
+                ghost.AddComponent<MeshRenderer>().sharedMaterial = matGhost;
+                ghostShell = null;
+            }
+            if (ghostShell != shell)
+            {
+                ghostShell = shell;
+                Mesh m = shell.ToMesh(HandleName + "_ghost");
+                Transform model = ModelRoot();
+                List<Color> colours = new List<Color>();
+                for (int i = 0; i < shell.n.Count; i++)
+                {
+                    float light = 0.65f + 0.35f * model.TransformDirection(shell.n[i]).normalized.y;
+                    colours.Add(new Color(0.6f * light, 0.68f * light, 0.72f * light, 0.35f));
+                }
+                m.SetColors(colours);
+                if (ghostFilter.sharedMesh != null) Destroy(ghostFilter.sharedMesh);
+                ghostFilter.sharedMesh = m;
+            }
+            ghost.SetActive(true);
+            meshRenderer.enabled = false;
         }
 
         void EnsureMeshObject()
@@ -1045,7 +1147,7 @@ namespace BDArmoryProcPanels
                 SetMat(h, mat);
                 list.Add(h);
             }
-            for (int i = 0; i < list.Count; i++) list[i].SetActive(i < count);
+            for (int i = count; i < list.Count; i++) list[i].SetActive(false); // PlaceHandle shows the others
         }
 
         void PlaceHandle(GameObject h, Vector3 world, Camera cam, float k)
@@ -1088,6 +1190,7 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < eHandles.Count; i++) if (eHandles[i] != null) eHandles[i].SetActive(on);
             if (!on && gizmo != null) gizmo.Hide();
             if (wireObject != null) wireObject.SetActive(on);
+            if (!on) ShowGhost(false);
             if (!on) HideSnap();
         }
 
@@ -1097,6 +1200,7 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < eHandles.Count; i++) if (eHandles[i] != null) Destroy(eHandles[i]);
             if (gizmo != null) gizmo.Destroy();
             if (wireObject != null) Destroy(wireObject);
+            if (ghost != null) { if (ghostFilter.sharedMesh != null) Destroy(ghostFilter.sharedMesh); Destroy(ghost); }
             if (snapMarker != null) Destroy(snapMarker);
         }
 

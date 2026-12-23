@@ -63,6 +63,20 @@ static class MeshTest {
   MeshGeometry.ClosestOnAxis(Vector3.zero, new Vector3(0,0,1), new Vector3(0,0,-5), new Vector3(0,0,1), out ok);
   Check(!ok, "arrow pointing straight at the camera: drag ignored (no jump)");
   Check(Near(MeshGeometry.PointSegment2D(new Vector2(5,3), new Vector2(0,0), new Vector2(10,0)),3) && Near(MeshGeometry.PointSegment2D(new Vector2(-4,3), new Vector2(0,0), new Vector2(10,0)),5), "arrow hit-test distance");
+  // hidden behind the armour: a cube seen from in front, a plate from both sides
+  { var ov=new List<Vector3>(); for(int i=0;i<8;i++) ov.Add(new Vector3((i&1)-0.5f,((i>>1)&1)-0.5f,((i>>2)&1)-0.5f));
+    var of=MeshGeometry.ParseFaces("0 1 3 2;4 5 7 6;0 1 5 4;2 3 7 6;0 2 6 4;1 3 7 5",8); var om=new MeshData(); MeshGeometry.BuildShell(ov,of,0.2f,1,om,null);
+    var oc=new Occlusion(ov,of,om); oc.SetEye(new Vector3(2,3,-5)); string hid=""; for(int i=0;i<8;i++) if(oc.Hidden(ov[i],i,i)) hid+=i;
+    Check(hid=="4","cube seen from a corner: only the far corner is hidden ("+hid+")");
+    int he=0; var es=new HashSet<string>(); foreach(var f0 in of) for(int j=0;j<4;j++){ int a0=f0[j],b0=f0[(j+1)%4]; if(es.Add(Math.Min(a0,b0)+" "+Math.Max(a0,b0)) && oc.Hidden((ov[a0]+ov[b0])*0.5f,a0,b0)) he++; } Check(he==3,"...and its three edges ("+he+")");
+    oc.SetEye(new Vector3(0,0,-5)); hid=""; for(int i=0;i<8;i++) if(oc.Hidden(ov[i],i,i)) hid+=i; Check(hid=="4567","seen square on: the back four are hidden ("+hid+")");
+    var pv0=MeshGeometry.ParseVerts("-1,0,-1;1,0,-1;1,0,1;-1,0,1;0,-0.5,0;0,-0.5,0.5"); var pf0=MeshGeometry.ParseFaces("0 1 2 3;4 5",6); var pm0=new MeshData(); MeshGeometry.BuildShell(pv0,pf0,0.3f,1,pm0,null); oc=new Occlusion(pv0,pf0,pm0);
+    oc.SetEye(new Vector3(0,4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden((pv0[0]+pv0[1])*0.5f,0,1)&&oc.Hidden(pv0[4],4,4)&&oc.Hidden((pv0[4]+pv0[5])*0.5f,4,5),"a thick plate shows its own vertices and edges, and hides what's under it");
+    oc.SetEye(new Vector3(0,-4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden(pv0[4],4,4),"from below, everything shows");
+    // speed on a big mesh
+    int N0=32; var bv=new List<Vector3>(); var bf=new List<List<int>>(); for(int i=0;i<N0;i++) for(int j=0;j<N0;j++) bv.Add(new Vector3(i,(float)Math.Sin(i*0.7+j),j)); for(int i=0;i<N0-1;i++) for(int j=0;j<N0-1;j++) bf.Add(new List<int>{i*N0+j,i*N0+j+1,(i+1)*N0+j+1,(i+1)*N0+j}); var bm=new MeshData(); MeshGeometry.BuildShell(bv,bf,0.1f,1,bm,null); oc=new Occlusion(bv,bf,bm); oc.SetEye(new Vector3(-20,10,-20));
+    var sw=System.Diagnostics.Stopwatch.StartNew(); int hn=0; for(int i=0;i<bv.Count;i++) if(oc.Hidden(bv[i],i,i)) hn++; Console.WriteLine("     1024 vertices, "+bm.middle.Count+" triangles: "+hn+" hidden, "+sw.ElapsedMilliseconds+" ms");
+  }
   // loose edges
   { var l_ev=MeshGeometry.ParseVerts("0,0,0;1,0,0;1,0,1;0,0,1"); var l_ef=MeshGeometry.ParseFaces("0 1;1 2 3",4);
     Check(MeshGeometry.FormatFaces(l_ef)=="0 1;1 2 3","an edge saves and loads next to a face");

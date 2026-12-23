@@ -8,6 +8,17 @@ namespace BDArmoryProcPanels
 {
     public static class OverlayMaterial
     {
+        // For see-through armour: coloured by its vertices, behind whatever is in front of it. Null without the shader.
+        public static Material MakeGhost()
+        {
+            if (Shader.Find("Hidden/Internal-Colored") == null) return null;
+            Material m = Make(Color.white);
+            m.SetInt("_Cull", (int)CullMode.Back);
+            m.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+            m.renderQueue = 3000;
+            return m;
+        }
+
         public static Material Make(Color c)
         {
             Shader sh = Shader.Find("Hidden/Internal-Colored"); // Unity's built-in GL shader: has ZTest/ZWrite/Cull controls

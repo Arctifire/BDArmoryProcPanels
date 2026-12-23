@@ -45,7 +45,7 @@ namespace BDArmoryProcPanels
         KFSMEvent goToPlace, goToVertex;
         ScreenMessage modeMessage;
         KeyBinding key;
-        KeyCode configuredKey = KeyCode.None;
+        KeyCode configuredKey = KeyCode.None, seeThroughKey = KeyCode.T;
         Toggle button;
         int buttonSiblings = -1;
         bool pressOk, wasInMode;
@@ -63,6 +63,9 @@ namespace BDArmoryProcPanels
 
         // Arrows along the world's axes (absolute) or the panel's own (local), like the move tool. Kept until KSP closes.
         public static bool Absolute { get; private set; }
+
+        // Mesh armour is see-through, with all of its vertices and edges showing. Otherwise it's solid and hides those behind it.
+        public static bool SeeThrough { get; private set; }
 
         static readonly Vector3[] Axes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
         public static Vector3 ArrowDirection(Transform panel, int axis) { return Absolute ? Axes[axis] : panel.TransformDirection(Axes[axis]).normalized; }
@@ -132,6 +135,10 @@ namespace BDArmoryProcPanels
                 catch (ArgumentException) { Debug.LogWarning("[BDProcArmorPanels] Unknown vertexModeKey: " + k); }
             }
             SetKey(0);
+            string t = nodes != null && nodes.Length > 0 ? nodes[0].GetValue("seeThroughKey") : null;
+            if (string.IsNullOrEmpty(t)) return;
+            try { seeThroughKey = (KeyCode)Enum.Parse(typeof(KeyCode), t.Trim(), true); }
+            catch (ArgumentException) { Debug.LogWarning("[BDProcArmorPanels] Unknown seeThroughKey: " + t); }
         }
 
         // Stock modes are keys 1-4 and mods carry on from 5, so by default ours is the number of its place in the row.
@@ -228,7 +235,7 @@ namespace BDArmoryProcPanels
             if (button != null && button.transform.parent.childCount != buttonSiblings) PlaceButton();
             if (key.GetKeyDown() && !Typing()) Enter();
 
-            if (InMode) { wasInMode = true; UpdateCoordSpace(); }
+            if (InMode) { wasInMode = true; UpdateCoordSpace(); UpdateSeeThrough(); }
             else OutOfMode();
             PickPanel();
         }
@@ -275,6 +282,13 @@ namespace BDArmoryProcPanels
             GameObject sel = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
             return Editor.NameOrDescriptionFocused() || DeltaVApp.AnyTextFieldHasFocus()
                 || (sel != null && (sel.GetComponent<TMP_InputField>() != null || sel.GetComponent<InputField>() != null));
+        }
+
+        void UpdateSeeThrough()
+        {
+            if (!CanEdit || !Input.GetKeyDown(seeThroughKey) || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Typing()) return;
+            SeeThrough = !SeeThrough;
+            ScreenMessages.PostScreenMessage(SeeThrough ? "See-through mesh armour: on" : "See-through mesh armour: off", modeMessage);
         }
 
         // ---------- choosing the panel ----------
