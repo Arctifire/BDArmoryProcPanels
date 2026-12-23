@@ -46,7 +46,7 @@ namespace BDArmoryProcPanels
         KeyCode configuredKey = KeyCode.None;
         Toggle button;
         int buttonSiblings = -1;
-        bool pressOk;
+        bool pressOk, wasInMode;
         Vector2 pressPos;
 
         static EditorLogic Editor { get { return EditorLogic.fetch; } }
@@ -226,17 +226,24 @@ namespace BDArmoryProcPanels
             if (button != null && button.transform.parent.childCount != buttonSiblings) PlaceButton();
             if (key.GetKeyDown() && !Typing()) Enter();
 
-            if (!InMode)
-            {
-                if (Editor.EditorConstructionMode != Mode)
-                {
-                    for (int i = 0; i < panels.Count; i++) panels[i].VertexEditing = false;
-                    edited.Clear();
-                }
-                else if (fsm.CurrentState == idle && EditorLogic.SelectedPart == null) EnterState(); // loading a craft goes to idle
-            }
-            else UpdateCoordSpace();
+            if (InMode) { wasInMode = true; UpdateCoordSpace(); }
+            else OutOfMode();
             PickPanel();
+        }
+
+        void OutOfMode()
+        {
+            if (Editor.EditorConstructionMode == Mode)
+            {
+                if (fsm.CurrentState == idle && EditorLogic.SelectedPart == null) EnterState(); // loading a craft goes to idle
+                return;
+            }
+            // Only once, on the way out: afterwards, a panel that's switched on has just been switched on in its menu,
+            // and it turns the mode on in its own update, which may come after this one.
+            if (!wasInMode) return;
+            wasInMode = false;
+            for (int i = 0; i < panels.Count; i++) panels[i].VertexEditing = false;
+            edited.Clear();
         }
 
         // ---------- absolute / local ----------

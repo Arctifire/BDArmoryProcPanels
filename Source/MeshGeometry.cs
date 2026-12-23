@@ -266,12 +266,18 @@ namespace BDArmoryProcPanels
         // vertex is pushed +/- thickness/2 along its averaged normal, scaled so the plate keeps its full
         // thickness where faces meet at an angle. Neighbouring faces share their offset corners, so there are
         // no gaps at folds or between faces. Side walls are added only on open (boundary) edges.
+        // Sheets that only touch at a corner, or meet at a very sharp fold, get their own offsets there: one offset
+        // can't suit both, and sharing it drags the plate away from its vertices.
         // hulls receives the points of each convex collider. hitboxes is Hitboxes.Exact, Hitboxes.Flat or the most
         // hulls to make; the visible mesh is the same for all of them.
         public static float BuildShell(List<Vector3> verts, List<List<int>> faces, float thickness, float uvScale,
             MeshData md, List<Vector3[]> hulls, int hitboxes = Hitboxes.Exact)
         {
+            // 0. vertices in the same place (snapped together but not merged) count as one
+            int[] same = Weld(verts);
+
             // 1. triangulate each face in its own plane; remember the face's UV frame
+            HashSet<string> made = new HashSet<string>();
             List<int[]> tris = new List<int[]>();
             List<Vector3[]> frames = new List<Vector3[]>(); // o, U, V per triangle (for UVs)
             for (int f = 0; f < faces.Count; f++)
@@ -286,29 +292,48 @@ namespace BDArmoryProcPanels
                 List<int> cap = ModuleBDProcArmorPanel.Triangulate(flat);
                 for (int i = 0; i < cap.Count; i += 3)
                 {
-                    int a = idx[cap[i]], b = idx[cap[i + 1]], c = idx[cap[i + 2]];
+                    int a = same[idx[cap[i]]], b = same[idx[cap[i + 1]]], c = same[idx[cap[i + 2]]];
                     if (Vector3.Cross(verts[b] - verts[a], verts[c] - verts[a]).magnitude < 1e-10f) continue;
                     if (Vector3.Dot(Vector3.Cross(verts[b] - verts[a], verts[c] - verts[a]), N) < 0) { int t = b; b = c; c = t; }
+                    int lo = Math.Min(a, Math.Min(b, c)), hi = Math.Max(a, Math.Max(b, c));
+                    if (!made.Add(lo + " " + (a + b + c - lo - hi) + " " + hi)) continue; // two faces on the same corners
                     tris.Add(new[] { a, b, c });
                     frames.Add(new[] { o, U, V });
                 }
             }
             if (tris.Count == 0) return 0f;
 
-            // 2. consistent winding: walk across shared edges; a neighbour using the same edge in the same
-            //    direction is facing the other way, so flip it
-            Dictionary<long, List<int>> edgeTris = new Dictionary<long, List<int>>();
-            for (int t = 0; t < tris.Count; t++)
-                for (int e = 0; e < 3; e++)
+            int nt = tris.Count;
+
+            // 2. which triangles carry on into each other across an edge. Where more than two meet, the flattest pair does.
+            //    A fold sharper than MinFold isn't joined, but gets a bevel (5).
+            int[][] next = new int[nt][]; // per triangle and edge: the triangle joined there, or -1
+            for (int t = 0; t < nt; t++) next[t] = new[] { -1, -1, -1 };
+            List<int[]> sharp = new List<int[]>(); // t, its edge, u, its edge
+            foreach (KeyValuePair<long, List<int>> kv in EdgeMap(tris))
+            {
+                List<int> left = new List<int>(kv.Value);
+                while (left.Count > 1)
                 {
-                    long key = EdgeKey(tris[t][e], tris[t][(e + 1) % 3]);
-                    List<int> l;
-                    if (!edgeTris.TryGetValue(key, out l)) { l = new List<int>(); edgeTris[key] = l; }
-                    l.Add(t);
+                    int bi = 0, bj = 1; float best = float.MaxValue;
+                    for (int i = 0; i < left.Count; i++)
+                        for (int j = i + 1; j < left.Count; j++)
+                        {
+                            float d = Vector3.Dot(Inward(verts, tris[left[i]], kv.Key), Inward(verts, tris[left[j]], kv.Key));
+                            if (d < best) { best = d; bi = i; bj = j; }
+                        }
+                    int t = left[bi], u = left[bj], te = EdgeIndex(tris[t], kv.Key), ue = EdgeIndex(tris[u], kv.Key);
+                    if (best <= MinFold) { next[t][te] = u; next[u][ue] = t; }
+                    else sharp.Add(new[] { t, te, u, ue });
+                    left.RemoveAt(bj); left.RemoveAt(bi);
                 }
-            bool[] seen = new bool[tris.Count];
+            }
+
+            // consistent winding: walk across joined edges; a neighbour using the same edge in the same
+            // direction is facing the other way, so flip it
+            bool[] seen = new bool[nt];
             Queue<int> q = new Queue<int>();
-            for (int start = 0; start < tris.Count; start++)
+            for (int start = 0; start < nt; start++)
             {
                 if (seen[start]) continue;
                 seen[start] = true; q.Enqueue(start);
@@ -317,22 +342,61 @@ namespace BDArmoryProcPanels
                     int t = q.Dequeue();
                     for (int e = 0; e < 3; e++)
                     {
+                        int u = next[t][e];
+                        if (u < 0) continue;
                         int a = tris[t][e], b = tris[t][(e + 1) % 3];
-                        foreach (int u in edgeTris[EdgeKey(a, b)])
+                        bool clash = HasDirectedEdge(tris[u], a, b);
+                        if (clash && !seen[u])
                         {
-                            if (u == t || seen[u]) continue;
-                            if (HasDirectedEdge(tris[u], a, b)) { int tmp = tris[u][1]; tris[u][1] = tris[u][2]; tris[u][2] = tmp; }
-                            seen[u] = true; q.Enqueue(u);
+                            int tmp = tris[u][1]; tris[u][1] = tris[u][2]; tris[u][2] = tmp;
+                            tmp = next[u][0]; next[u][0] = next[u][2]; next[u][2] = tmp; // edges 0 and 2 swap with it
+                            for (int i = 0; i < sharp.Count; i++)
+                            {
+                                if (sharp[i][0] == u && sharp[i][1] != 1) sharp[i][1] = 2 - sharp[i][1];
+                                if (sharp[i][2] == u && sharp[i][3] != 1) sharp[i][3] = 2 - sharp[i][3];
+                            }
                         }
+                        else if (clash) // a twisted loop (Moebius strip) has to be cut somewhere
+                        {
+                            next[t][e] = -1; next[u][EdgeIndex(tris[u], EdgeKey(a, b))] = -1;
+                            continue;
+                        }
+                        if (!seen[u]) { seen[u] = true; q.Enqueue(u); }
                     }
                 }
             }
 
-            // 3. triangle normals, areas; vertex normals
-            int nt = tris.Count;
+            // each group of joined triangles around a vertex gets its own copy of the vertex
+            int[] corner = new int[nt * 3];
+            for (int i = 0; i < corner.Length; i++) corner[i] = -1;
+            List<Vector3> split = new List<Vector3>();
+            Stack<int> fan = new Stack<int>();
+            for (int i = 0; i < corner.Length; i++)
+            {
+                if (corner[i] >= 0) continue;
+                corner[i] = split.Count; fan.Push(i);
+                while (fan.Count > 0)
+                {
+                    int t = fan.Peek() / 3, k = fan.Pop() % 3, vi = tris[t][k];
+                    for (int side = 0; side < 2; side++)
+                    {
+                        int u = next[t][side == 0 ? k : (k + 2) % 3]; // the two edges at this corner
+                        if (u < 0) continue;
+                        int c = u * 3 + Array.IndexOf(tris[u], vi);
+                        if (corner[c] < 0) { corner[c] = split.Count; fan.Push(c); }
+                    }
+                }
+                split.Add(verts[tris[i / 3][i % 3]]);
+            }
+            verts = split;
+            for (int t = 0; t < nt; t++) for (int k = 0; k < 3; k++) tris[t][k] = corner[t * 3 + k];
+            Dictionary<long, List<int>> edgeTris = EdgeMap(tris);
+
+            // 3. triangle normals, areas; vertex offsets
             Vector3[] tn = new Vector3[nt];
             float area = 0;
             Vector3[] vn = new Vector3[verts.Count];
+            float[] weight = new float[nt * 3];
             for (int t = 0; t < nt; t++)
             {
                 Vector3 c = Vector3.Cross(verts[tris[t][1]] - verts[tris[t][0]], verts[tris[t][2]] - verts[tris[t][0]]);
@@ -344,24 +408,14 @@ namespace BDArmoryProcPanels
                     // angle-weighted so a vertex isn't biased by how a face happens to be triangulated
                     Vector3 e1 = verts[tris[t][(k + 1) % 3]] - verts[vi], e2 = verts[tris[t][(k + 2) % 3]] - verts[vi];
                     float ang = Mathf.Acos(Mathf.Clamp(Vector3.Dot(e1.normalized, e2.normalized), -1f, 1f));
+                    weight[t * 3 + k] = ang;
                     vn[vi] = vn[vi] + tn[t] * ang;
                 }
             }
             float h = thickness * 0.5f;
+            Vector3[] offset = Offsets(verts.Count, tris, tn, weight, vn);
             Vector3[] top = new Vector3[verts.Count], bot = new Vector3[verts.Count];
-            float[] minDot = new float[verts.Count];
-            for (int i = 0; i < verts.Count; i++) minDot[i] = 1f;
-            for (int i = 0; i < verts.Count; i++) vn[i] = vn[i].magnitude > 1e-9f ? vn[i].normalized : Vector3.zero;
-            for (int t = 0; t < nt; t++)
-                for (int k = 0; k < 3; k++) { int vi = tris[t][k]; minDot[vi] = Mathf.Min(minDot[vi], Vector3.Dot(vn[vi], tn[t])); }
-            for (int t = 0; t < nt; t++)
-                for (int k = 0; k < 3; k++) { int vi = tris[t][k]; if (vn[vi] == Vector3.zero) vn[vi] = tn[t]; }
-            for (int i = 0; i < verts.Count; i++)
-            {
-                float scale = 1f / Mathf.Max(minDot[i], 0.25f); // keep the full thickness at corners (capped at 4x)
-                top[i] = verts[i] + vn[i] * (h * scale);
-                bot[i] = verts[i] - vn[i] * (h * scale);
-            }
+            for (int i = 0; i < verts.Count; i++) { top[i] = verts[i] + offset[i] * h; bot[i] = verts[i] - offset[i] * h; }
 
             // 4. top and bottom skins (flat-shaded per triangle, corners shared between triangles)
             for (int t = 0; t < nt; t++)
@@ -381,6 +435,7 @@ namespace BDArmoryProcPanels
             else if (hulls != null && hitboxes != Hitboxes.Exact) hulls.RemoveAll(x => !HullHasVolume(x));
 
             // 5. side walls on open edges only
+            foreach (int[] s in sharp) AddBevel(md, verts, tris, top, bot, s, uvScale);
             float run = 0;
             foreach (KeyValuePair<long, List<int>> kv in edgeTris)
             {
@@ -410,6 +465,113 @@ namespace BDArmoryProcPanels
             return area;
         }
 
+
+        // The two sides of a fold are joined unless the angle between them is under 60 degrees (its cosine is this). Beyond
+        // that a pointed corner would stick out more than the plate's thickness.
+        const float MinFold = 0.501f;
+        const float WeldDistance = 1e-4f; // metres
+
+        // For each vertex, the first one in the same place (itself if there's none).
+        static int[] Weld(List<Vector3> v)
+        {
+            int[] order = new int[v.Count], same = new int[v.Count];
+            for (int i = 0; i < order.Length; i++) { order[i] = i; same[i] = i; }
+            Array.Sort(order, (a, b) => v[a].x != v[b].x ? v[a].x.CompareTo(v[b].x) : a.CompareTo(b));
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (same[order[i]] != order[i]) continue;
+                for (int j = i + 1; j < order.Length && v[order[j]].x - v[order[i]].x <= WeldDistance; j++)
+                    if (same[order[j]] == order[j] && (v[order[j]] - v[order[i]]).magnitude <= WeldDistance) same[order[j]] = order[i];
+            }
+            return same;
+        }
+
+        static Dictionary<long, List<int>> EdgeMap(List<int[]> tris)
+        {
+            Dictionary<long, List<int>> map = new Dictionary<long, List<int>>();
+            for (int t = 0; t < tris.Count; t++)
+                for (int e = 0; e < 3; e++)
+                {
+                    long key = EdgeKey(tris[t][e], tris[t][(e + 1) % 3]);
+                    List<int> l;
+                    if (!map.TryGetValue(key, out l)) { l = new List<int>(); map[key] = l; }
+                    l.Add(t);
+                }
+            return map;
+        }
+
+        static int EdgeIndex(int[] tri, long key)
+        {
+            for (int e = 0; e < 3; e++) if (EdgeKey(tri[e], tri[(e + 1) % 3]) == key) return e;
+            return -1;
+        }
+
+        // Unit vector in the triangle, square to the edge, pointing away from it.
+        static Vector3 Inward(List<Vector3> v, int[] tri, long key)
+        {
+            int e = EdgeIndex(tri, key);
+            Vector3 a = v[tri[e]], d = (v[tri[(e + 1) % 3]] - a).normalized, c = v[tri[(e + 2) % 3]] - a;
+            return (c - d * Vector3.Dot(c, d)).normalized;
+        }
+
+        // How far each vertex moves per metre of half thickness: the point that lies 1 m out from every triangle around it,
+        // or as close to that as possible when there are more than three directions.
+        static Vector3[] Offsets(int count, List<int[]> tris, Vector3[] tn, float[] weight, Vector3[] vn)
+        {
+            double[][] m = new double[count][]; // xx yy zz xy xz yz, then the right-hand side
+            for (int i = 0; i < count; i++) { m[i] = new double[9]; vn[i] = vn[i].normalized; }
+            for (int t = 0; t < tris.Count; t++)
+                for (int k = 0; k < 3; k++)
+                {
+                    double[] a = m[tris[t][k]];
+                    Vector3 n = tn[t];
+                    double w = weight[t * 3 + k], r = w * (1 - Vector3.Dot(n, vn[tris[t][k]])); // what the average normal leaves over
+                    a[0] += w * n.x * n.x; a[1] += w * n.y * n.y; a[2] += w * n.z * n.z;
+                    a[3] += w * n.x * n.y; a[4] += w * n.x * n.z; a[5] += w * n.y * n.z;
+                    a[6] += r * n.x; a[7] += r * n.y; a[8] += r * n.z;
+                }
+            Vector3[] offset = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                double[] a = m[i];
+                double e = 1e-4 * (a[0] + a[1] + a[2]) + 1e-12; // keeps it from sliding along a flat plate
+                double xx = a[0] + e, yy = a[1] + e, zz = a[2] + e, xy = a[3], xz = a[4], yz = a[5];
+                double c0 = yy * zz - yz * yz, c1 = xz * yz - xy * zz, c2 = xy * yz - xz * yy;
+                double det = xx * c0 + xy * c1 + xz * c2;
+                Vector3 d = new Vector3(
+                    (float)((c0 * a[6] + c1 * a[7] + c2 * a[8]) / det),
+                    (float)((c1 * a[6] + (xx * zz - xz * xz) * a[7] + (xy * xz - xx * yz) * a[8]) / det),
+                    (float)((c2 * a[6] + (xy * xz - xx * yz) * a[7] + (xx * yy - xy * xy) * a[8]) / det));
+                offset[i] = vn[i] + d;
+                if (offset[i].magnitude > 4f) offset[i] = offset[i].normalized * 4f;
+            }
+            return offset;
+        }
+
+        // Fills the notch on the outside of a sharp fold, between the two plates' square edges.
+        static void AddBevel(MeshData md, List<Vector3> v, List<int[]> tris, Vector3[] top, Vector3[] bot, int[] s, float uvScale)
+        {
+            int[] t = tris[s[0]], u = tris[s[2]];
+            int a = t[s[1]], b = t[(s[1] + 1) % 3], c = u[s[3]], d = u[(s[3] + 1) % 3];
+            if ((v[a] - v[c]).magnitude > (v[a] - v[d]).magnitude) { int tmp = c; c = d; d = tmp; }
+            Vector3 into = Inward(v, t, EdgeKey(a, b)) + Inward(v, u, EdgeKey(c, d));
+            Vector3 other = Inward(v, u, EdgeKey(c, d)), mine = Inward(v, t, EdgeKey(a, b));
+            // the outer corners of each plate are the ones facing away from the other plate
+            Vector3 n = Vector3.Cross(mine, v[b] - v[a]).normalized;
+            if (Vector3.Dot(n, other) > 0) n = -n;
+            Vector3 k = Vector3.Cross(other, v[b] - v[a]).normalized;
+            if (Vector3.Dot(k, mine) > 0) k = -k;
+            Vector3 pa = Vector3.Dot(top[a] - v[a], n) > 0 ? top[a] : bot[a], pb = Vector3.Dot(top[b] - v[b], n) > 0 ? top[b] : bot[b];
+            Vector3 qa = Vector3.Dot(top[c] - v[c], k) > 0 ? top[c] : bot[c], qb = Vector3.Dot(top[d] - v[d], k) > 0 ? top[d] : bot[d];
+            Vector3 along = (v[b] - v[a]).normalized, outward = -into.normalized;
+            AddSkinTri(md, pa, pb, qb, outward, pa, along, Vector3.Cross(outward, along), uvScale);
+            AddSkinTri(md, pa, qb, qa, outward, pa, along, Vector3.Cross(outward, along), uvScale);
+            AddSkinTri(md, v[a], pa, qa, -along, v[a], outward, Vector3.Cross(along, outward), uvScale);
+            AddSkinTri(md, v[b], pb, qb, along, v[b], outward, Vector3.Cross(along, outward), uvScale);
+            // and its hidden sides, against the plates, so that the plate stays closed
+            AddSkinTri(md, v[a], v[b], pb, mine, v[a], along, n, uvScale); AddSkinTri(md, v[a], pb, pa, mine, v[a], along, n, uvScale);
+            AddSkinTri(md, v[a], v[b], qb, other, v[a], along, k, uvScale); AddSkinTri(md, v[a], qb, qa, other, v[a], along, k, uvScale);
+        }
 
         // Collision hulls for the shell. Neighbouring triangles that lie in one plane are merged while their
         // union stays convex, so a flat or gently subdivided plate gets a handful of colliders instead of one

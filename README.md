@@ -99,7 +99,8 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 * The faces become one continuous plate of the BDArmory armour thickness, like Blender's Solidify
   with even thickness. Every vertex is pushed out along the average of the faces around it, so folds
   and joins between faces have no gaps. The plate stays the full thickness where faces meet at an
-  angle, and side walls only go on open edges. Faces can sit at any angle and don't have to be flat,
+  angle, and side walls only go on open edges. Faces that only share a corner each keep their own thickness there, and
+  a fold sharper than 60° gets a flat edge instead of a long point. Vertices in the same place count as one. Faces can sit at any angle and don't have to be flat,
   and with **Hitbox** on Exact every triangle gets its own hitbox. BDArmory sees one panel whose area is the sum of the faces, so the whole mesh shares one
   thickness and one material.
 * **Ctrl+Z** undoes the last mesh edit if that was the last thing you did: a finished drag, a new
