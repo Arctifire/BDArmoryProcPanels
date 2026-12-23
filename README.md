@@ -123,8 +123,6 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 
 **Use this hitbox on all mesh panels** copies the choice to every mesh panel on the craft.
 
-To turn an OBJ or STL model into mesh armour, use the separate **SlopForge** mod.
-
 ## Draggers
 Handles and wireframes are drawn on top of everything, so you can always see them through
 the armour. The arrows are drawn the way the editor's Move tool draws them. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
