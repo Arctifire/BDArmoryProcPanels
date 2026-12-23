@@ -118,6 +118,7 @@ namespace BDArmoryProcPanels
         int dragAxis = -1, hoverAxis = -1, hoverVert = -1, hoverEdge = -1;
         List<Vector3> dragStartVerts;
         float dragLastS, dragAccum;
+        Vector3 dragDir; // the arrow being dragged, in the world
         Vector3 freeLastHit, freeAccum, freePlanePoint, freePlaneNormal;
         List<Vector3> snapTargets = new List<Vector3>();
 
@@ -125,7 +126,7 @@ namespace BDArmoryProcPanels
         float cSelX, cSelY, cSelZ;
         int lastSymCount = -1;
 
-        static readonly Vector3[] AxisDir = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
+        public bool WantsFaceKey { get { return editMesh && selection.Count >= 3; } }
 
         // =====================================================================
         public override void OnLoad(ConfigNode node)
@@ -469,8 +470,8 @@ namespace BDArmoryProcPanels
             int ha = -1;
             if (hasSel && owner)
             {
-                if (gizmo == null) gizmo = new MoveGizmo(cam, false);
-                gizmo.Show(model.TransformPoint(Centroid(verts)), model.rotation, cam);
+                if (gizmo == null) gizmo = new MoveGizmo(cam);
+                gizmo.Show(model.TransformPoint(Centroid(verts)), VertexMode.ArrowRotation(model), cam, null);
                 ha = gizmo.Pick(m2, cam, pickPixels);
             }
             else if (gizmo != null) gizmo.Hide();
@@ -556,7 +557,7 @@ namespace BDArmoryProcPanels
         void HandleKeys(Camera cam, Transform model)
         {
             if (Input.GetKeyDown(KeyCode.N)) AddVertexAtCursor(cam, model);
-            else if (Input.GetKeyDown(KeyCode.F)) MakeFace();
+            else if (Input.GetKeyDown(KeyCode.F) && WantsFaceKey) MakeFace(); // otherwise F is the absolute / local key
             else if (Input.GetKeyDown(KeyCode.E)) Extrude();
             else if (Input.GetKeyDown(KeyCode.M)) MergeSelected();
             else if (Input.GetKeyDown(KeyCode.Delete)) DeleteSelected();
@@ -638,10 +639,11 @@ namespace BDArmoryProcPanels
             bool ok;
             Ray r = cam.ScreenPointToRay(Input.mousePosition);
             Vector3 c = model.TransformPoint(Centroid(verts));
-            Vector3 dir = model.TransformDirection(AxisDir[axis]).normalized;
+            Vector3 dir = VertexMode.ArrowDirection(model, axis);
             float s = MeshGeometry.ClosestOnAxis(c, dir, r.origin, r.direction, out ok);
             if (!ok) return;
             dragAxis = axis;
+            dragDir = dir;
             dragMoved = true;
             dragStartVerts = new List<Vector3>(verts);
             dragLastS = s;
@@ -654,19 +656,16 @@ namespace BDArmoryProcPanels
             bool ok;
             Ray r = cam.ScreenPointToRay(Input.mousePosition);
             Vector3 c0 = model.TransformPoint(Centroid(dragStartVerts));
-            Vector3 dir = model.TransformDirection(AxisDir[dragAxis]).normalized;
-            float s = MeshGeometry.ClosestOnAxis(c0, dir, r.origin, r.direction, out ok);
+            float s = MeshGeometry.ClosestOnAxis(c0, dragDir, r.origin, r.direction, out ok);
             if (!ok) return;
             bool fine = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);      // Alt = 1/10 speed
             dragAccum += (s - dragLastS) * (fine ? 0.1f : 1f);
             dragLastS = s;
 
-            float worldMove = dragAccum;
+            float move = dragAccum; // metres along the arrow
             bool noSnap = !VertexMode.SnapOn || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift); // angle snap off, or Shift = no snapping at all
             bool grid = !noSnap && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
-            float axisScale = model.TransformVector(AxisDir[dragAxis]).magnitude; // world metres per local metre
-            float localMove = worldMove / Mathf.Max(axisScale, 1e-6f);
-            if (grid && gridSnap > 0) localMove = ModuleBDProcArmorPanel.Snap(localMove, gridSnap);
+            if (grid && gridSnap > 0) move = ModuleBDProcArmorPanel.Snap(move, gridSnap);
 
             // vertex snap: slide along the axis to the point closest to a nearby vertex
             HideSnap();
@@ -681,26 +680,22 @@ namespace BDArmoryProcPanels
                     float d = (new Vector2(sp.x, sp.y) - m).magnitude;
                     if (d >= best) continue;
                     // which selected vertex lands nearest that target along the axis?
-                    Vector3 tl = model.InverseTransformPoint(snapTargets[i]);
-                    float bestOff = float.MaxValue, bestLocal = localMove;
+                    float bestOff = float.MaxValue;
                     for (int k = 0; k < target.Count; k++)
                     {
-                        Vector3 v0 = dragStartVerts[target[k]];
-                        float along = Vector3.Dot(tl - v0, AxisDir[dragAxis]);
-                        float off = (tl - (v0 + AxisDir[dragAxis] * along)).magnitude;
-                        if (off < bestOff) { bestOff = off; bestLocal = along; }
+                        Vector3 toTarget = snapTargets[i] - model.TransformPoint(dragStartVerts[target[k]]);
+                        float along = Vector3.Dot(toTarget, dragDir);
+                        float off = (toTarget - dragDir * along).magnitude;
+                        if (off < bestOff) { bestOff = off; move = along; }
                     }
-                    best = d; localMove = bestLocal;
+                    best = d;
                     ShowSnap(snapTargets[i], cam);
                 }
             }
 
             for (int i = 0; i < verts.Count; i++) verts[i] = dragStartVerts[i];
-            for (int k = 0; k < target.Count; k++)
-            {
-                int idx = target[k];
-                verts[idx] = ClampVert(dragStartVerts[idx] + AxisDir[dragAxis] * localMove);
-            }
+            Vector3 localMove = model.InverseTransformVector(dragDir * move);
+            for (int k = 0; k < target.Count; k++) verts[target[k]] = ClampVert(dragStartVerts[target[k]] + localMove);
             Commit(false);
         }
 
@@ -735,11 +730,11 @@ namespace BDArmoryProcPanels
             bool fine = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);      // Alt = 1/10 speed
             freeAccum = freeAccum + (hit - freeLastHit) * (fine ? 0.1f : 1f);
             freeLastHit = hit;
-            Vector3 local = model.InverseTransformVector(freeAccum);
             bool noSnap = !VertexMode.SnapOn || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift); // angle snap off, or Shift = no snapping at all
             bool grid = !noSnap && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
-            if (grid && gridSnap > 0)
-                local = new Vector3(ModuleBDProcArmorPanel.Snap(local.x, gridSnap), ModuleBDProcArmorPanel.Snap(local.y, gridSnap), ModuleBDProcArmorPanel.Snap(local.z, gridSnap));
+            // the grid runs along the arrows
+            Vector3 local = VertexMode.Absolute ? model.InverseTransformVector(grid ? SnapToGrid(freeAccum) : freeAccum)
+                : grid ? SnapToGrid(model.InverseTransformVector(freeAccum)) : model.InverseTransformVector(freeAccum);
 
             HideSnap();
             if (!noSnap && snapTargets.Count > 0)
@@ -765,6 +760,11 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < verts.Count; i++) verts[i] = dragStartVerts[i];
             for (int k = 0; k < target.Count; k++) verts[target[k]] = ClampVert(dragStartVerts[target[k]] + local);
             Commit(false);
+        }
+
+        Vector3 SnapToGrid(Vector3 v)
+        {
+            return new Vector3(ModuleBDProcArmorPanel.Snap(v.x, gridSnap), ModuleBDProcArmorPanel.Snap(v.y, gridSnap), ModuleBDProcArmorPanel.Snap(v.z, gridSnap));
         }
 
         static bool RayOnPlane(Ray r, Vector3 p, Vector3 n, out Vector3 hit)

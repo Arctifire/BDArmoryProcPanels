@@ -143,13 +143,16 @@ namespace BDArmoryProcPanels
         bool inputLocked;
         // selection: corner indices (an edge selects both its corners); arrows sit on it
         readonly List<int> selCorners = new List<int>();
-        const int AxisX = MoveGizmo.X, AxisZ = MoveGizmo.Z, FreeMove = MoveGizmo.Centre;
+        const int FreeMove = MoveGizmo.Centre;
         int dragMode = -1, hoverAxis = -1;       // which gizmo part is dragged / hovered
         bool dragMoved;
         Vector2 dragDownPos;
         float axisLastS, axisAccum;
         MoveGizmo gizmo;
-        static readonly Vector3[] PanelAxes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
+        Vector3 dragDir;                         // the arrow being dragged, in the world
+        Vector2 dragStep;                        // how corners move across the panel per metre along it
+        readonly bool[] shownAxes = new bool[3];
+        public bool WantsFaceKey { get { return false; } }
         List<Vector2> dragStartOffsets, dragStartDisplay;
         List<Vector3> snapTargets = new List<Vector3>();
         GameObject snapMarker;
@@ -925,13 +928,15 @@ namespace BDArmoryProcPanels
             }
             for (int i = hp.Count; i < handles.Count; i++) handles[i].SetActive(false);
 
-            // ---- gizmo: X and Z arrows plus a free-move centre, on the selection, one set across all parts ----
+            // ---- gizmo: arrows along the panel plus a free-move centre, on the selection, one set across all parts ----
             bool owner = ReferenceEquals(EditorHandles.GizmoOwner, this);
             int ha = -1;
             if (owner && selCorners.Count > 0)
             {
-                if (gizmo == null) gizmo = new MoveGizmo(cam, true);
-                gizmo.Show(model.TransformPoint(SelCentroidLocal(y)), model.rotation, cam);
+                if (gizmo == null) gizmo = new MoveGizmo(cam);
+                Vector2 unused;
+                for (int a = 0; a < 3; a++) shownAxes[a] = InPlaneStep(VertexMode.ArrowDirection(model, a), model.InverseTransformVector, model.TransformVector, out unused);
+                gizmo.Show(model.TransformPoint(SelCentroidLocal(y)), VertexMode.ArrowRotation(model), cam, shownAxes);
                 ha = gizmo.Pick(m2, cam, handlePickPixels);
             }
             else if (gizmo != null) gizmo.Hide();
@@ -1049,7 +1054,9 @@ namespace BDArmoryProcPanels
                 bool ok;
                 Ray r = cam.ScreenPointToRay(Input.mousePosition);
                 Vector3 c = model.TransformPoint(SelCentroidLocal(y));
-                Vector3 dir = model.TransformDirection(PanelAxes[mode]).normalized;
+                Vector3 dir = VertexMode.ArrowDirection(model, mode);
+                if (!InPlaneStep(dir, model.InverseTransformVector, model.TransformVector, out dragStep)) return;
+                dragDir = dir;
                 axisLastS = MeshGeometry.ClosestOnAxis(c, dir, r.origin, r.direction, out ok);
                 if (!ok) return;
                 axisAccum = 0;
@@ -1093,17 +1100,16 @@ namespace BDArmoryProcPanels
             {
                 bool ok;
                 Ray r = cam.ScreenPointToRay(Input.mousePosition);
-                Vector3 dir = model.TransformDirection(PanelAxes[dragMode]).normalized;
-                float sNow = MeshGeometry.ClosestOnAxis(dragCentroidWorld, dir, r.origin, r.direction, out ok);
+                float sNow = MeshGeometry.ClosestOnAxis(dragCentroidWorld, dragDir, r.origin, r.direction, out ok);
                 if (!ok) return;
                 axisAccum += (sNow - axisLastS) * (fine ? 0.1f : 1f);
                 axisLastS = sNow;
-                float scale = model.TransformVector(PanelAxes[dragMode]).magnitude;
-                float local = axisAccum / Mathf.Max(scale, 1e-6f);
-                if (grid && dragSnap > 0) local = Snap(local, dragSnap);
+                float move = axisAccum; // metres along the arrow
+                if (grid && dragSnap > 0) move = Snap(move, dragSnap);
                 HideSnapMarker();
                 if (!noSnap && snapTargets.Count > 0)
                 {
+                    Vector3 path = model.TransformVector(new Vector3(dragStep.x, 0, dragStep.y)); // what a corner really does per metre
                     // near another vertex: slide along the arrow to the point closest to it
                     float bestPx = vertexSnapPixels;
                     for (int i = 0; i < snapTargets.Count; i++)
@@ -1112,25 +1118,38 @@ namespace BDArmoryProcPanels
                         if (sp.z <= 0) continue;
                         float px = (new Vector2(sp.x, sp.y) - new Vector2(Input.mousePosition.x, Input.mousePosition.y)).magnitude;
                         if (px >= bestPx) continue;
-                        Vector3 tl = model.InverseTransformPoint(snapTargets[i]);
                         float bestOff = float.MaxValue;
                         for (int k = 0; k < selCorners.Count; k++)
                         {
                             Vector2 p = dragStartDisplay[selCorners[k]];
-                            float along = dragMode == AxisX ? tl.x - p.x : tl.z - p.y;
-                            float off = dragMode == AxisX ? Mathf.Abs(tl.z - p.y) : Mathf.Abs(tl.x - p.x);
-                            if (off < bestOff) { bestOff = off; local = along; }
+                            Vector3 toTarget = snapTargets[i] - model.TransformPoint(new Vector3(p.x, y, p.y));
+                            float along = Vector3.Dot(toTarget, path) / Vector3.Dot(path, path);
+                            float off = (toTarget - path * along).magnitude;
+                            if (off < bestOff) { bestOff = off; move = along; }
                         }
                         bestPx = px;
                         ShowSnapMarker(snapTargets[i], cam);
                     }
                 }
-                d = dragMode == AxisX ? new Vector2(local, 0) : new Vector2(0, local);
+                d = dragStep * move;
             }
             if (flipOffset && !IsPolygon) d = new Vector2(-d.x, d.y); // offsets are stored unmirrored
             List<Vector2> cand = MoveCorners(dragStartOffsets, selCorners, d, BaseCount);
             if (FormatOffsets(cand) != vertexOffsets && IsValidOutline(BuildOutlineWith(cand)))
                 ApplyDragOffsets(cand); // an invalid position (edges crossing) is simply not taken
+        }
+
+        // Corners can't leave the panel's plane. This is the move across the panel (in its own x, z) that takes a corner
+        // 1 m along a world direction. False if the direction is so close to square-on that it would need a huge move (unit tested).
+        public static bool InPlaneStep(Vector3 dir, Func<Vector3, Vector3> toLocal, Func<Vector3, Vector3> toWorld, out Vector2 step)
+        {
+            step = Vector2.zero;
+            Vector3 flat = toLocal(dir);
+            flat = new Vector3(flat.x, 0, flat.z);
+            Vector3 world = toWorld(flat); // dir, without the part that leaves the panel
+            if (world.magnitude < 0.2f) return false;
+            step = new Vector2(flat.x, flat.z) / Vector3.Dot(world, dir);
+            return true;
         }
 
         // Offsets after moving every selected corner by delta (unit tested).

@@ -34,7 +34,9 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
 * **Edit shape** and **Edit mesh** in a panel's right-click menu do the same as clicking it, and switch to this mode.
 * **Angle snap** (the editor's own button, or **C**) turns vertex snapping on and off. With it on, a vertex you drag or add
   snaps to nearby vertices, and **Ctrl** snaps to a 5 cm grid. With it off, nothing snaps.
-* The arrows are the ones from the editor's Move tool.
+* The arrows are the ones from the editor's Move tool, and so is the **Absolute / Local** button. **Local** arrows follow the
+  panel's own axes, and **Absolute** ones follow the editor's. **F** switches between them, except while three or more mesh
+  vertices are selected, when F makes a face.
 
 ## Editing the flat panels
 Click the panel in Vertex mode:
@@ -44,8 +46,9 @@ Click the panel in Vertex mode:
   its corners. Pressing a handle that's already selected drags the whole selection.
 * **Shift-press** adds a handle to the selection or removes it. Anything selected turns red.
   **Clicking away** clears the selection.
-* **Arrows:** drag a red X or blue Z arrow to move the selection along that axis, or the centre to move it freely
-  across the panel. The panels are flat, so there's no Y arrow. Only one set of arrows exists at a time, across all
+* **Arrows:** drag an arrow to move the selection along that axis, or the centre to move it freely across the panel.
+  Corners can't leave the panel, so an arrow that points straight out of it isn't shown (the green Y one, in Local). On a
+  tilted panel in Absolute, a corner goes as far along the axis as you drag, staying on the panel. Only one set of arrows exists at a time, across all
   armour parts.
 * While dragging, **Alt** gives 1/10 speed. With angle snap on, dragged corners snap to the vertices of other armour
   panels and mesh armour on the craft, using the closest point on this panel's plane, and a green marker shows the
@@ -86,7 +89,7 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 * **Keys** work with the cursor over the 3D view:
   * **N** adds a vertex under the cursor. With angle snap on it snaps to a nearby vertex, otherwise it lands on the surface
     under the cursor, otherwise on a plane through the selection that faces the camera.
-  * **F** makes a face from the selected vertices, in click order. If that order would cross itself,
+  * **F** makes a face from the selected vertices (three or more), in click order. If that order would cross itself,
     the vertices are sorted around their centre.
   * **E** extrudes: it copies the selection and joins selected edges to the copies with new faces.
     Then drag an arrow to pull it out.

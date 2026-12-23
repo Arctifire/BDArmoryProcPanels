@@ -23,6 +23,7 @@ namespace BDArmoryProcPanels
     {
         bool VertexEditing { get; set; }
         Part EditedPart { get; }
+        bool WantsFaceKey { get; } // F would make a face
     }
 
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
@@ -58,6 +59,13 @@ namespace BDArmoryProcPanels
         // Dragged vertices snap only while the editor's angle snap is on.
         public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
 
+        // Arrows along the world's axes (absolute) or the panel's own (local), like the move tool. Kept until KSP closes.
+        public static bool Absolute { get; private set; }
+
+        static readonly Vector3[] Axes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
+        public static Vector3 ArrowDirection(Transform panel, int axis) { return Absolute ? Axes[axis] : panel.TransformDirection(Axes[axis]).normalized; }
+        public static Quaternion ArrowRotation(Transform panel) { return Absolute ? Quaternion.identity : panel.rotation; }
+
         // ---------- called by the panels ----------
         public static void Register(IVertexEditable p)
         {
@@ -88,6 +96,7 @@ namespace BDArmoryProcPanels
         void OnDestroy()
         {
             GameEvents.onEditorConstructionModeChange.Remove(OnModeChanged);
+            if (Editor != null && Editor.coordSpaceBtn != null) Editor.coordSpaceBtn.onClick.RemoveListener(OnCoordButton);
             if (instance == this) instance = null;
         }
 
@@ -101,6 +110,7 @@ namespace BDArmoryProcPanels
                 ReadSettings();
                 AddState();
                 AddButton();
+                Editor.coordSpaceBtn.onClick.AddListener(OnCoordButton); // the stock handler does nothing without a stock gizmo
                 GameEvents.onEditorConstructionModeChange.Add(OnModeChanged);
             }
             catch (Exception e)
@@ -153,6 +163,7 @@ namespace BDArmoryProcPanels
             KFSMState s = new KFSMState("st_vertex");
             s.OnEnter = delegate { ScreenMessages.PostScreenMessage("Vertex mode: click an armour panel to edit it", modeMessage); };
             s.OnUpdate = delegate { snapKey(); undoKeys(); searchKey(); };
+            s.OnLeave = delegate { if (Editor.coordSpaceBtn != null) Editor.coordSpaceBtn.gameObject.SetActive(false); };
             fsm.AddState(s);
 
             // Everything that can happen while no part is held, except clicks on parts (those are checked every update).
@@ -224,8 +235,31 @@ namespace BDArmoryProcPanels
                 }
                 else if (fsm.CurrentState == idle && EditorLogic.SelectedPart == null) EnterState(); // loading a craft goes to idle
             }
+            else UpdateCoordSpace();
             PickPanel();
         }
+
+        // ---------- absolute / local ----------
+        // The move tool's own button and key (F). Three or more selected mesh vertices keep F for making a face.
+        void UpdateCoordSpace()
+        {
+            GameObject b = Editor.coordSpaceBtn.gameObject;
+            if (!b.activeSelf) { b.SetActive(true); ShowCoordSpace(); }
+            if (!GameSettings.Editor_coordSystem.GetKeyDown() || Input.GetMouseButton(0) || Typing()) return;
+            if (GameSettings.Editor_coordSystem.primary.code == KeyCode.F)
+                for (int i = 0; i < panels.Count; i++) if (panels[i].WantsFaceKey) return;
+            OnCoordButton();
+        }
+
+        void OnCoordButton()
+        {
+            if (!InMode) return;
+            Absolute = !Absolute;
+            ShowCoordSpace();
+            ScreenMessages.PostScreenMessage(Absolute ? "Vertex arrows: Absolute" : "Vertex arrows: Local", modeMessage);
+        }
+
+        static void ShowCoordSpace() { Editor.coordSpaceText.text = KSP.Localization.Localizer.Format(Absolute ? "#autoLOC_6001217" : "#autoLOC_6001218"); }
 
         static bool Typing()
         {

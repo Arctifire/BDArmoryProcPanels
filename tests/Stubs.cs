@@ -204,18 +204,19 @@ namespace BDArmoryProcPanels { public static class OverlayMaterial { public stat
 public static class GameSettings { public static bool VAB_USE_ANGLE_SNAP = true; }
 namespace BDArmoryProcPanels
 {
-    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } }
+    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } }
     public static class VertexMode
     {
         public static bool CanEdit { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
         public static void Register(IVertexEditable p) { } public static void Unregister(IVertexEditable p) { } public static void Toggled(IVertexEditable p) { }
         public static void HandleHovered() { }
+        public static UnityEngine.Vector3 ArrowDirection(UnityEngine.Transform t, int a) { return UnityEngine.Vector3.up; } public static UnityEngine.Quaternion ArrowRotation(UnityEngine.Transform t) { return UnityEngine.Quaternion.identity; }
     }
     public class MoveGizmo
     {
         public const int X = 0, Y = 1, Z = 2, Centre = 3, None = -1;
-        public MoveGizmo(UnityEngine.Camera c, bool flat) { }
-        public void Show(UnityEngine.Vector3 p, UnityEngine.Quaternion r, UnityEngine.Camera c) { } public void Hide() { } public void Destroy() { }
+        public MoveGizmo(UnityEngine.Camera c) { }
+        public void Show(UnityEngine.Vector3 p, UnityEngine.Quaternion r, UnityEngine.Camera c, bool[] axes) { } public void Hide() { } public void Destroy() { }
         public int Pick(UnityEngine.Vector2 m, UnityEngine.Camera c, float px) { return None; } public void Colour(int hot, bool drag) { }
     }
 }

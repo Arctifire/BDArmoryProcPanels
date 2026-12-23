@@ -20,8 +20,7 @@ namespace BDArmoryProcPanels
         readonly Material centreMat;
         readonly Color centreColor;
 
-        // flat: panels that can't move a vertex along Y get no Y arrows
-        public MoveGizmo(Camera cam, bool flat)
+        public MoveGizmo(Camera cam)
         {
             root = Object.Instantiate(AssetBase.GetPrefab("OffsetGizmo"));
             root.name = CloneCleanup.Prefix + "MoveGizmo";
@@ -41,8 +40,7 @@ namespace BDArmoryProcPanels
                 n.mat = h.GetComponent<Renderer>().material;
                 foreach (Renderer r in h.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = n.mat; // arrow head and shaft
                 Object.DestroyImmediate(h);
-                if (flat && n.axis == Y) { Object.Destroy(n.mat); n.t.gameObject.SetActive(false); }
-                else handles.Add(n);
+                handles.Add(n);
             }
             foreach (Collider c in root.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c.gameObject); // never under the cursor
         }
@@ -52,14 +50,15 @@ namespace BDArmoryProcPanels
             return (Color)typeof(GizmoHandle).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(h);
         }
 
-        public void Show(Vector3 position, Quaternion rotation, Camera cam)
+        // axes: which of X, Y and Z to show; null for all
+        public void Show(Vector3 position, Quaternion rotation, Camera cam, bool[] axes)
         {
             root.SetActive(true);
             root.transform.position = position;
             root.transform.rotation = rotation;
             // like the stock tool, only the arrows on the near side show
             for (int i = 0; i < handles.Count; i++)
-                handles[i].t.gameObject.SetActive(Vector3.Dot(handles[i].t.position - position, cam.transform.forward) <= 0f);
+                handles[i].t.gameObject.SetActive((axes == null || axes[handles[i].axis]) && Vector3.Dot(handles[i].t.position - position, cam.transform.forward) <= 0f);
         }
 
         public void Hide() { if (root != null) root.SetActive(false); }
