@@ -106,20 +106,18 @@ namespace BDArmoryProcPanels
         readonly List<int[]> edges = new List<int[]>();
         GameObject snapMarker;
         MoveGizmo gizmo;
-        GameObject ghost;            // see-through copy of the plate, shown instead of it
-        MeshFilter ghostFilter;
-        MeshData ghostShell;         // the plate the copy was made from
+        bool plateHidden;            // only the wireframe is shown
         Occlusion occlusion;
         MeshData occlusionShell, hiddenShell; // the plates it, and the hidden handles, were worked out for
         Vector3 occlusionEye;
-        bool wireSeeThrough;
-        float nextOcclusion;         // time
+        bool wireWhole;              // including the edges behind the plate
+        float nextOcclusion, hiddenTime;
         bool[] vertHidden = new bool[0], edgeHidden = new bool[0];
         const int FreeAxis = MoveGizmo.Centre; // "axis" index for the free-move centre handle
         // Only one set of arrows exists at a time, on the mesh part the cursor last pointed at.
         bool dragMoved;
         Vector2 dragDownPos;
-        static Material matVert, matEdge, matSel, matWire, matSnap, matVertHover, matEdgeHover, matGhost;
+        static Material matVert, matEdge, matSel, matWire, matSnap, matVertHover, matEdgeHover;
         bool inputLocked;
         string LockId { get { return "BDPP_MeshArmor_" + GetInstanceID(); } }
 
@@ -153,6 +151,37 @@ namespace BDArmoryProcPanels
             EditorHandles.GizmoOwner = this;
             ClickSelect(faces[face].ToArray(), add);
             TargetToSelection();
+        }
+
+        public int VertexAt(Vector2 mouse, Camera cam, ref float pixels)
+        {
+            Transform model = ModelRoot();
+            int found = -1;
+            for (int i = 0; i < verts.Count; i++)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(verts[i]));
+                float d = (new Vector2(sp.x, sp.y) - mouse).magnitude;
+                if (sp.z > 0 && d < pixels) { pixels = d; found = i; }
+            }
+            return found;
+        }
+
+        public void SelectVertex(int vertex, bool add)
+        {
+            EditorHandles.GizmoOwner = this;
+            ClickSelect(new[] { vertex }, add);
+            TargetToSelection();
+        }
+
+        public Bounds PlateBounds { get { return meshRenderer != null ? meshRenderer.bounds : new Bounds(part.transform.position, Vector3.zero); } }
+
+        public bool Covers(Vector3 eye, Vector3 point)
+        {
+            if (shell == null || shell.same == null) return false;
+            BuildOcclusion();
+            Transform model = ModelRoot();
+            occlusion.SetEye(model.InverseTransformPoint(eye));
+            return occlusion.Hidden(model.InverseTransformPoint(point), -1, -1, 1f - Mathf.Max(builtThick / 1000f, 0.01f) / Mathf.Max((point - eye).magnitude, 0.01f));
         }
 
         bool IsFace(List<int> ids)
@@ -472,6 +501,14 @@ namespace BDArmoryProcPanels
                 if (dragAxis >= 0) EndDrag(false);
                 ShowEditorObjects(false);
                 SetLock(false);
+                bool wire = VertexMode.Wireframe;
+                if (wire)
+                {
+                    EnsureEditorObjects();
+                    if (!wireWhole) BuildWire();
+                    wireObject.SetActive(true);
+                }
+                HidePlate(wire);
                 return;
             }
             EnsureEditorObjects();
@@ -485,7 +522,7 @@ namespace BDArmoryProcPanels
             EnsureHandleCount(vHandles, verts.Count, matVert);
             EnsureHandleCount(eHandles, edges.Count, matEdge);
             UpdateHidden(cam, model);
-            ShowGhost(VertexMode.SeeThrough);
+            HidePlate(VertexMode.Wireframe);
             HashSet<int> sel = new HashSet<int>(selection);
             float bestV = pickPixels, bestE = pickPixels;
             int hv = -1, he = -1;
@@ -966,13 +1003,15 @@ namespace BDArmoryProcPanels
             RebuildEdgeList();
             List<Vector3> v = new List<Vector3>(verts);
             List<int> idx = new List<int>();
-            wireSeeThrough = VertexMode.SeeThrough;
-            if (wireSeeThrough || shell == null || shell.same == null)
+            wireWhole = VertexMode.Wireframe;
+            if (wireWhole || shell == null || shell.same == null)
                 for (int i = 0; i < edges.Count; i++) { idx.Add(edges[i][0]); idx.Add(edges[i][1]); }
             else
             {
                 // only the parts of each edge that aren't behind a face
                 PrepareOcclusion();
+                Transform model = ModelRoot();
+                VertexMode.StartCovers(this, model.TransformPoint(occlusionEye));
                 v.Clear();
                 int pieces = Mathf.Clamp(600 / Mathf.Max(edges.Count, 1), 1, 16);
                 for (int i = 0; i < edges.Count; i++)
@@ -981,7 +1020,8 @@ namespace BDArmoryProcPanels
                     Vector3 a = verts[ia], step = (verts[ib] - a) / pieces;
                     for (int k = 0; k < pieces; k++)
                     {
-                        if (occlusion.Hidden(a + step * (k + 0.5f), ia, ib)) continue;
+                        Vector3 mid = a + step * (k + 0.5f);
+                        if (occlusion.Hidden(mid, ia, ib) || VertexMode.Covered(model.TransformPoint(mid))) continue;
                         idx.Add(v.Count); idx.Add(v.Count + 1);
                         v.Add(a + step * k); v.Add(a + step * (k + 1));
                     }
@@ -999,8 +1039,13 @@ namespace BDArmoryProcPanels
 
         void PrepareOcclusion()
         {
-            if (occlusionShell != shell) { occlusion = new Occlusion(verts, faces, shell); occlusionShell = shell; }
+            BuildOcclusion();
             occlusion.SetEye(occlusionEye);
+        }
+
+        void BuildOcclusion()
+        {
+            if (occlusionShell != shell) { occlusion = new Occlusion(verts, faces, shell); occlusionShell = shell; }
         }
 
         // Finds the handles that are behind the armour, whenever the view or the mesh has changed.
@@ -1008,62 +1053,37 @@ namespace BDArmoryProcPanels
         {
             bool sized = vertHidden.Length == verts.Count && edgeHidden.Length == edges.Count;
             Vector3 eye = model.InverseTransformPoint(cam.transform.position);
-            if (VertexMode.SeeThrough || shell == null || shell.same == null)
+            if (VertexMode.Wireframe || shell == null || shell.same == null)
             {
-                if (!sized || !wireSeeThrough) { vertHidden = new bool[verts.Count]; edgeHidden = new bool[edges.Count]; BuildWire(); }
+                if (!sized || !wireWhole) { vertHidden = new bool[verts.Count]; edgeHidden = new bool[edges.Count]; BuildWire(); }
                 return;
             }
-            bool changed = wireSeeThrough || hiddenShell != shell || (eye - occlusionEye).magnitude > 1e-4f;
-            if (sized && (!changed || (!wireSeeThrough && Time.realtimeSinceStartup < nextOcclusion))) return;
+            bool changed = wireWhole || hiddenShell != shell || (eye - occlusionEye).magnitude > 1e-4f
+                || Time.realtimeSinceStartup > hiddenTime + 0.25f; // another panel may have changed
+            if (sized && (!changed || (!wireWhole && Time.realtimeSinceStartup < nextOcclusion))) return;
             float start = Time.realtimeSinceStartup;
             occlusionEye = eye;
             hiddenShell = shell;
+            hiddenTime = start;
             BuildWire();
             vertHidden = new bool[verts.Count];
             edgeHidden = new bool[edges.Count];
-            for (int i = 0; i < verts.Count; i++) vertHidden[i] = occlusion.Hidden(verts[i], i, i);
-            for (int i = 0; i < edges.Count; i++) edgeHidden[i] = occlusion.Hidden((verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f, edges[i][0], edges[i][1]);
+            for (int i = 0; i < verts.Count; i++) vertHidden[i] = occlusion.Hidden(verts[i], i, i) || VertexMode.Covered(model.TransformPoint(verts[i]));
+            for (int i = 0; i < edges.Count; i++)
+            {
+                Vector3 mid = (verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f;
+                edgeHidden[i] = occlusion.Hidden(mid, edges[i][0], edges[i][1]) || VertexMode.Covered(model.TransformPoint(mid));
+            }
             float took = Time.realtimeSinceStartup - start;
             nextOcclusion = took > 0.002f ? start + took * 5 : 0; // big meshes: not every frame
         }
 
-        // The see-through plate: a copy with simple shading, since the armour's own material can't be made transparent.
-        void ShowGhost(bool on)
+        // Takes the plate itself out of view, leaving the wireframe.
+        void HidePlate(bool hide)
         {
-            if (on && matGhost == null) matGhost = OverlayMaterial.MakeGhost();
-            on = on && matGhost != null && shell != null && meshFilter != null && meshFilter.sharedMesh != null;
-            if (!on)
-            {
-                if (ghost == null || !ghost.activeSelf) return;
-                ghost.SetActive(false);
-                if (meshRenderer != null) meshRenderer.enabled = true;
-                return;
-            }
-            if (ghost == null)
-            {
-                ghost = new GameObject(HandleName + "_ghost");
-                ghost.transform.SetParent(ModelRoot(), false);
-                ghostFilter = ghost.AddComponent<MeshFilter>();
-                ghost.AddComponent<MeshRenderer>().sharedMaterial = matGhost;
-                ghostShell = null;
-            }
-            if (ghostShell != shell)
-            {
-                ghostShell = shell;
-                Mesh m = shell.ToMesh(HandleName + "_ghost");
-                Transform model = ModelRoot();
-                List<Color> colours = new List<Color>();
-                for (int i = 0; i < shell.n.Count; i++)
-                {
-                    float light = 0.65f + 0.35f * model.TransformDirection(shell.n[i]).normalized.y;
-                    colours.Add(new Color(0.6f * light, 0.68f * light, 0.72f * light, 0.35f));
-                }
-                m.SetColors(colours);
-                if (ghostFilter.sharedMesh != null) Destroy(ghostFilter.sharedMesh);
-                ghostFilter.sharedMesh = m;
-            }
-            ghost.SetActive(true);
-            meshRenderer.enabled = false;
+            if (hide == plateHidden || meshRenderer == null) return;
+            plateHidden = hide;
+            meshRenderer.enabled = !hide;
         }
 
         void EnsureMeshObject()
@@ -1099,7 +1119,8 @@ namespace BDArmoryProcPanels
         {
             yield return null;
             if (part == null || DragCubeSystem.Instance == null) yield break;
-            ShowEditorObjects(false); // keep handles out of the drag cube; UpdateEditor re-shows them next frame
+            ShowEditorObjects(false); // keep handles out of the drag cube, and the plate in it; UpdateEditor puts them back next frame
+            HidePlate(false);
             DragCube cube = DragCubeSystem.Instance.RenderProceduralDragCube(part);
             part.DragCubes.ClearCubes();
             part.DragCubes.Cubes.Add(cube);
@@ -1190,7 +1211,6 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < eHandles.Count; i++) if (eHandles[i] != null) eHandles[i].SetActive(on);
             if (!on && gizmo != null) gizmo.Hide();
             if (wireObject != null) wireObject.SetActive(on);
-            if (!on) ShowGhost(false);
             if (!on) HideSnap();
         }
 
@@ -1200,7 +1220,6 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < eHandles.Count; i++) if (eHandles[i] != null) Destroy(eHandles[i]);
             if (gizmo != null) gizmo.Destroy();
             if (wireObject != null) Destroy(wireObject);
-            if (ghost != null) { if (ghostFilter.sharedMesh != null) Destroy(ghostFilter.sharedMesh); Destroy(ghost); }
             if (snapMarker != null) Destroy(snapMarker);
         }
 

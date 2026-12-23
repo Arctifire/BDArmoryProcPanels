@@ -38,8 +38,9 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
 * The arrows are the ones from the editor's Move tool, and so is the **Absolute / Local** button. **Local** arrows follow the
   panel's own axes, and **Absolute** ones follow the editor's. **F** switches between them, except while the
   selected mesh vertices can make a new edge (two of them) or face (three or more), when F makes that.
-* **T** makes mesh armour see-through, so all of its vertices and edges show and can be clicked. With it off, the armour is
-  solid, and vertices and edges behind it are hidden. You can change the key in `Settings.cfg`.
+* **T** shows every freeform, N-gon and mesh panel on the craft as a wireframe, until you press it again or leave this mode.
+  You can then click any vertex on any of them, whatever is in front of it. While they're solid, vertices and edges behind
+  any of these panels are hidden and can't be clicked. You can change the key in `Settings.cfg`.
 
 ## Editing the flat panels
 Click the panel in Vertex mode:
@@ -131,8 +132,8 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 **Use this hitbox on all mesh panels** copies the choice to every mesh panel on the craft.
 
 ## Draggers
-Handles and wireframes are drawn on top of other parts, so the craft never covers them. On mesh armour, the ones behind
-the armour itself only show while it's see-through (**T**). The arrows are drawn the way the editor's Move tool draws them. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
+Handles and wireframes are drawn on top of other parts, so the craft never covers them. The ones behind this mod's
+armour panels only show in wireframe (**T**). The arrows are drawn the way the editor's Move tool draws them. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
 and pressing it again (**Show all draggers**) brings them back. The sliders keep working while
 they're hidden. You can change the hotkey in `Settings.cfg`.
 

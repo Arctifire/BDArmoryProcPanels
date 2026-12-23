@@ -16,6 +16,7 @@ namespace BDArmoryProcPanels
         readonly List<HashSet<int>> corners = new List<HashSet<int>>(); // per face, with vertices in the same place as one
         readonly int[] same;
         Vector3 eye;
+        bool hasEye;
 
         public Occlusion(List<Vector3> verts, List<List<int>> faces, MeshData shell)
         {
@@ -38,7 +39,8 @@ namespace BDArmoryProcPanels
 
         public void SetEye(Vector3 p)
         {
-            eye = p;
+            if (hasEye && eye == p) return;
+            eye = p; hasEye = true;
             for (int i = 0; i < tris.Count; i++)
             {
                 Tri t = tris[i];
@@ -51,10 +53,41 @@ namespace BDArmoryProcPanels
             }
         }
 
-        // Whether a face is in front of p, a point on the edge from vertex a to vertex b (or on vertex a, if they're the same).
-        public bool Hidden(Vector3 p, int a, int b)
+        public static bool SegmentHitsBox(Vector3 a, Vector3 b, Vector3 min, Vector3 max)
         {
-            a = a < same.Length ? same[a] : -1; b = b < same.Length ? same[b] : -1;
+            float t0 = 0, t1 = 1;
+            return Slab(a.x, b.x, min.x, max.x, ref t0, ref t1) && Slab(a.y, b.y, min.y, max.y, ref t0, ref t1) && Slab(a.z, b.z, min.z, max.z, ref t0, ref t1);
+        }
+
+        static bool Slab(float a, float b, float min, float max, ref float t0, ref float t1)
+        {
+            float d = b - a;
+            if (d == 0) return a >= min && a <= max;
+            float u = (min - a) / d, v = (max - a) / d;
+            if (u > v) { float w = u; u = v; v = w; }
+            if (u > t0) t0 = u;
+            if (v < t1) t1 = v;
+            return t0 <= t1;
+        }
+
+        // A flat panel: its outline at height y.
+        public static Occlusion Flat(List<Vector2> outline, float y)
+        {
+            List<Vector3> v = new List<Vector3>();
+            List<int> face = new List<int>();
+            MeshData md = new MeshData();
+            md.same = new int[outline.Count];
+            for (int i = 0; i < outline.Count; i++) { v.Add(new Vector3(outline[i].x, y, outline[i].y)); face.Add(i); md.same[i] = i; }
+            List<int> cap = ModuleBDProcArmorPanel.Triangulate(outline);
+            for (int i = 0; i < cap.Count; i += 3) md.middle.Add(new[] { cap[i], cap[i + 1], cap[i + 2], 0 });
+            return new Occlusion(v, new List<List<int>> { face }, md);
+        }
+
+        // Whether a face is in front of p, a point on the edge from vertex a to vertex b (or on vertex a, if they're the same).
+        // For a point on another part, a and b are -1. limit: how far along the way to p still counts as in front of it.
+        public bool Hidden(Vector3 p, int a, int b, float limit = 0.9999f)
+        {
+            a = a >= 0 && a < same.Length ? same[a] : -1; b = b >= 0 && b < same.Length ? same[b] : -1;
             float x = p.x - eye.x, y = p.y - eye.y, z = p.z - eye.z;
             for (int o = 0; o < k.Length; o += 10)
             {
@@ -65,7 +98,7 @@ namespace BDArmoryProcPanels
                 float v = (x * k[o + 6] + y * k[o + 7] + z * k[o + 8]) / det;
                 if (v < 0 || u + v > 1) continue;
                 float d = k[o + 9] / det;
-                if (d <= 0 || d >= 0.9999f) continue;
+                if (d <= 0 || d >= limit) continue;
                 HashSet<int> c = corners[tris[o / 10].face];
                 if (c.Contains(a) && c.Contains(b)) continue;
                 return true;

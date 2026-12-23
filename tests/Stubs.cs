@@ -110,6 +110,9 @@ namespace UnityEngine
         public static GameObject CreatePrimitive(PrimitiveType t) { return new GameObject("p"); }
         public T[] GetComponentsInChildren<T>(bool inc) where T : Component { return new T[0]; }
     }
+    public static class Time { public static float realtimeSinceStartup; }
+    public enum MeshTopology { Triangles, Lines }
+    public struct Bounds { public Vector3 min, max; public Bounds(Vector3 c, Vector3 s) { min = c - s * 0.5f; max = c + s * 0.5f; } }
     public class Mesh : Object
     {
         public List<Vector3> V, N; public List<int> T;
@@ -117,11 +120,11 @@ namespace UnityEngine
         public void SetNormals(List<Vector3> n) { N = n; }
         public void SetUVs(int c, List<Vector2> u) { }
         public void SetTriangles(List<int> t, int s) { T = t; }
-        public void RecalculateBounds() { }
+        public void RecalculateBounds() { } public void SetIndices(int[] i, MeshTopology t, int s) { }
         public void RecalculateTangents() { }
     }
     public class Material : Object { public Shader shader; public Material(Shader s) { } public Color color; public bool HasProperty(string n) { return false; } public void SetColor(string n, Color c) { } }
-    public class Renderer : Component { public bool enabled; public Material sharedMaterial; }
+    public class Renderer : Component { public Bounds bounds; public bool enabled; public Material sharedMaterial; }
     public class MeshRenderer : Renderer { }
     public class MeshFilter : Component { public Mesh sharedMesh; }
     public class Collider : Component { public bool enabled; }
@@ -204,12 +207,12 @@ namespace BDArmoryProcPanels { public static class OverlayMaterial { public stat
 public static class GameSettings { public static bool VAB_USE_ANGLE_SNAP = true; }
 namespace BDArmoryProcPanels
 {
-    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } int FaceAt(UnityEngine.Ray r, out float d); void SelectFace(int f, bool add); }
+    public interface IVertexEditable { bool VertexEditing { get; set; } Part EditedPart { get; } bool WantsFaceKey { get; } int FaceAt(UnityEngine.Ray r, out float d); void SelectFace(int f, bool add); int VertexAt(UnityEngine.Vector2 m, UnityEngine.Camera c, ref float px); void SelectVertex(int v, bool add); UnityEngine.Bounds PlateBounds { get; } bool Covers(UnityEngine.Vector3 eye, UnityEngine.Vector3 p); }
     public static class VertexMode
     {
-        public static bool CanEdit { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
+        public static bool CanEdit { get { return false; } } public static bool Wireframe { get { return false; } } public static bool SnapOn { get { return GameSettings.VAB_USE_ANGLE_SNAP; } }
         public static void Register(IVertexEditable p) { } public static void Unregister(IVertexEditable p) { } public static void Toggled(IVertexEditable p) { }
-        public static void HandleHovered() { }
+        public static void HandleHovered() { } public static void StartCovers(IVertexEditable p, UnityEngine.Vector3 e) { } public static bool Covered(UnityEngine.Vector3 p) { return false; }
         public static UnityEngine.Vector3 ArrowDirection(UnityEngine.Transform t, int a) { return UnityEngine.Vector3.up; } public static UnityEngine.Quaternion ArrowRotation(UnityEngine.Transform t) { return UnityEngine.Quaternion.identity; }
     }
     public class MoveGizmo

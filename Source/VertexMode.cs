@@ -26,12 +26,17 @@ namespace BDArmoryProcPanels
         bool WantsFaceKey { get; } // F would make an edge or a face
         int FaceAt(Ray ray, out float distance); // the face it hits first, or -1
         void SelectFace(int face, bool add);
+        int VertexAt(Vector2 mouse, Camera cam, ref float pixels); // the vertex closest to the cursor, if closer than pixels
+        void SelectVertex(int vertex, bool add);
+        Bounds PlateBounds { get; }                      // in the world
+        bool Covers(Vector3 eye, Vector3 point);         // whether this panel is in front of a point on another one
     }
 
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
     public class VertexMode : MonoBehaviour
     {
         public const ConstructionMode Mode = (ConstructionMode)22680471; // any number no other mod uses
+        const float VertexPixels = 14f; // how close to a vertex a click has to be
         const float ClickPixels = 5f; // a press that moves further than this is a drag, not a click
 
         static VertexMode instance;
@@ -45,7 +50,7 @@ namespace BDArmoryProcPanels
         KFSMEvent goToPlace, goToVertex;
         ScreenMessage modeMessage;
         KeyBinding key;
-        KeyCode configuredKey = KeyCode.None, seeThroughKey = KeyCode.T;
+        KeyCode configuredKey = KeyCode.None, wireframeKey = KeyCode.T;
         Toggle button;
         int buttonSiblings = -1;
         bool pressOk, wasInMode;
@@ -64,12 +69,38 @@ namespace BDArmoryProcPanels
         // Arrows along the world's axes (absolute) or the panel's own (local), like the move tool. Kept until KSP closes.
         public static bool Absolute { get; private set; }
 
-        // Mesh armour is see-through, with all of its vertices and edges showing. Otherwise it's solid and hides those behind it.
-        public static bool SeeThrough { get; private set; }
+        // In this mode, every armour panel is drawn as a wireframe. Kept until KSP closes, like Absolute.
+        static bool wireframeOn;
+        public static bool Wireframe { get { return wireframeOn && CanEdit; } }
 
         static readonly Vector3[] Axes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
         public static Vector3 ArrowDirection(Transform panel, int axis) { return Absolute ? Axes[axis] : panel.TransformDirection(Axes[axis]).normalized; }
         public static Quaternion ArrowRotation(Transform panel) { return Absolute ? Quaternion.identity : panel.rotation; }
+
+        // ---------- vertices behind other panels ----------
+        struct Cover { public IVertexEditable panel; public Vector3 min, max; }
+        static readonly List<Cover> covers = new List<Cover>();
+        static Vector3 coverEye;
+
+        // Call before a round of Covered.
+        public static void StartCovers(IVertexEditable self, Vector3 eye)
+        {
+            covers.Clear();
+            coverEye = eye;
+            for (int i = 0; i < panels.Count; i++)
+            {
+                if (panels[i] == self) continue;
+                Bounds b = panels[i].PlateBounds;
+                covers.Add(new Cover { panel = panels[i], min = b.min, max = b.max });
+            }
+        }
+
+        public static bool Covered(Vector3 point)
+        {
+            for (int i = 0; i < covers.Count; i++)
+                if (Occlusion.SegmentHitsBox(coverEye, point, covers[i].min, covers[i].max) && covers[i].panel.Covers(coverEye, point)) return true;
+            return false;
+        }
 
         // ---------- called by the panels ----------
         public static void Register(IVertexEditable p)
@@ -135,10 +166,10 @@ namespace BDArmoryProcPanels
                 catch (ArgumentException) { Debug.LogWarning("[BDProcArmorPanels] Unknown vertexModeKey: " + k); }
             }
             SetKey(0);
-            string t = nodes != null && nodes.Length > 0 ? nodes[0].GetValue("seeThroughKey") : null;
+            string t = nodes != null && nodes.Length > 0 ? nodes[0].GetValue("wireframeKey") : null;
             if (string.IsNullOrEmpty(t)) return;
-            try { seeThroughKey = (KeyCode)Enum.Parse(typeof(KeyCode), t.Trim(), true); }
-            catch (ArgumentException) { Debug.LogWarning("[BDProcArmorPanels] Unknown seeThroughKey: " + t); }
+            try { wireframeKey = (KeyCode)Enum.Parse(typeof(KeyCode), t.Trim(), true); }
+            catch (ArgumentException) { Debug.LogWarning("[BDProcArmorPanels] Unknown wireframeKey: " + t); }
         }
 
         // Stock modes are keys 1-4 and mods carry on from 5, so by default ours is the number of its place in the row.
@@ -235,7 +266,7 @@ namespace BDArmoryProcPanels
             if (button != null && button.transform.parent.childCount != buttonSiblings) PlaceButton();
             if (key.GetKeyDown() && !Typing()) Enter();
 
-            if (InMode) { wasInMode = true; UpdateCoordSpace(); UpdateSeeThrough(); }
+            if (InMode) { wasInMode = true; UpdateCoordSpace(); UpdateWireframe(); }
             else OutOfMode();
             PickPanel();
         }
@@ -284,11 +315,11 @@ namespace BDArmoryProcPanels
                 || (sel != null && (sel.GetComponent<TMP_InputField>() != null || sel.GetComponent<InputField>() != null));
         }
 
-        void UpdateSeeThrough()
+        void UpdateWireframe()
         {
-            if (!CanEdit || !Input.GetKeyDown(seeThroughKey) || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Typing()) return;
-            SeeThrough = !SeeThrough;
-            ScreenMessages.PostScreenMessage(SeeThrough ? "See-through mesh armour: on" : "See-through mesh armour: off", modeMessage);
+            if (!CanEdit || !Input.GetKeyDown(wireframeKey) || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Typing()) return;
+            wireframeOn = !wireframeOn;
+            ScreenMessages.PostScreenMessage(wireframeOn ? "Armour: wireframe" : "Armour: solid", modeMessage);
         }
 
         // ---------- choosing the panel ----------
@@ -307,8 +338,27 @@ namespace BDArmoryProcPanels
             pressOk = false;
             if (!CanEdit || (mouse - pressPos).magnitude > ClickPixels) return;
 
+            bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             RaycastHit hit;
             Camera cam = Editor.editorCamera != null ? Editor.editorCamera : Camera.main;
+            if (Wireframe)
+            {
+                // nothing is in the way of a vertex, so those come first, on any panel
+                float pixels = VertexPixels;
+                int vertex = -1;
+                IVertexEditable on = null;
+                for (int i = 0; i < panels.Count; i++)
+                {
+                    int v = panels[i].VertexAt(mouse, cam, ref pixels);
+                    if (v >= 0) { vertex = v; on = panels[i]; }
+                }
+                if (on != null)
+                {
+                    EditClicked(on, true, add);
+                    if (on.VertexEditing) on.SelectVertex(vertex, add);
+                    return;
+                }
+            }
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             IVertexEditable clicked = null;
             float nearest = float.MaxValue;
@@ -328,11 +378,14 @@ namespace BDArmoryProcPanels
             }
             if (clicked == null) return;
 
-            bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool on = !add || !clicked.VertexEditing || face >= 0;
+            EditClicked(clicked, !add || !clicked.VertexEditing || face >= 0, add);
+            if (face >= 0 && clicked.VertexEditing) clicked.SelectFace(face, add);
+        }
+
+        static void EditClicked(IVertexEditable clicked, bool on, bool add)
+        {
             if (!add) for (int i = 0; i < panels.Count; i++) if (panels[i] != clicked && panels[i].VertexEditing) SetEditing(panels[i], false);
             SetEditing(clicked, on);
-            if (face >= 0 && clicked.VertexEditing) clicked.SelectFace(face, add);
         }
 
         static void SetEditing(IVertexEditable p, bool on) { p.VertexEditing = on; Toggled(p); }

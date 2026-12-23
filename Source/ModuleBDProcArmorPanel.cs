@@ -155,6 +155,64 @@ namespace BDArmoryProcPanels
         public bool WantsFaceKey { get { return false; } }
         public int FaceAt(Ray ray, out float distance) { distance = float.MaxValue; return -1; } // only mesh panels have faces to pick
         public void SelectFace(int face, bool add) { }
+
+        public int VertexAt(Vector2 mouse, Camera cam, ref float pixels)
+        {
+            if (!built) return -1;
+            Transform model = ModelRoot();
+            List<Vector2> pts = DisplayPoints();
+            float y = TopY();
+            int found = -1;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(model.TransformPoint(new Vector3(pts[i].x, y, pts[i].y)));
+                float d = (new Vector2(sp.x, sp.y) - mouse).magnitude;
+                if (sp.z > 0 && d < pixels) { pixels = d; found = i; }
+            }
+            return found;
+        }
+
+        public void SelectVertex(int vertex, bool add)
+        {
+            EditorHandles.GizmoOwner = this;
+            if (!add) selCorners.Clear();
+            ToggleSelect(new[] { vertex });
+        }
+
+        public Bounds PlateBounds { get { return meshRenderer != null ? meshRenderer.bounds : new Bounds(part.transform.position, Vector3.zero); } }
+
+        Occlusion occlusion;
+        List<Vector2> occlusionOutline;
+        float occlusionY;
+
+        public bool Covers(Vector3 eye, Vector3 point)
+        {
+            if (lastOutline == null) return false;
+            float y = (lastY0 + lastY1) * 0.5f;
+            if (occlusionOutline != lastOutline || occlusionY != y) { occlusion = Occlusion.Flat(lastOutline, y); occlusionOutline = lastOutline; occlusionY = y; }
+            Transform model = ModelRoot();
+            occlusion.SetEye(model.InverseTransformPoint(eye));
+            return occlusion.Hidden(model.InverseTransformPoint(point), -1, -1, 1f - Mathf.Max(lastY1 - lastY0, 0.01f) / Mathf.Max((point - eye).magnitude, 0.01f));
+        }
+
+        bool[] handleHidden = new bool[0]; // behind another panel
+        Vector3 hiddenEye;
+        float hiddenTime, nextHidden;
+
+        void UpdateHidden(List<Vector2> hp, float y, Transform model, Vector3 eye)
+        {
+            float now = Time.realtimeSinceStartup;
+            bool sized = handleHidden.Length == hp.Count;
+            if (VertexMode.Wireframe) { handleHidden = sized && nextHidden < 0 ? handleHidden : new bool[hp.Count]; nextHidden = -1; return; }
+            bool changed = nextHidden < 0 || dragHandle >= 0 || (eye - hiddenEye).magnitude > 1e-4f || now > hiddenTime + 0.25f;
+            if (sized && (!changed || now < nextHidden)) return;
+            hiddenEye = eye; hiddenTime = now;
+            handleHidden = new bool[hp.Count];
+            VertexMode.StartCovers(this, eye);
+            for (int i = 0; i < hp.Count; i++) handleHidden[i] = VertexMode.Covered(model.TransformPoint(new Vector3(hp[i].x, y, hp[i].y)));
+            float took = Time.realtimeSinceStartup - now;
+            nextHidden = took > 0.002f ? now + took * 5 : 0;
+        }
         List<Vector2> dragStartOffsets, dragStartDisplay;
         List<Vector3> snapTargets = new List<Vector3>();
         GameObject snapMarker;
@@ -164,6 +222,12 @@ namespace BDArmoryProcPanels
         string LockId { get { return "BDPP_ProcPanelDrag_" + GetInstanceID(); } }
         MeshFilter meshFilter;
         MeshRenderer meshRenderer;
+        static Material matWire;
+        GameObject wireObject;       // the outline, shown instead of the plate in wireframe
+        MeshFilter wireFilter;
+        List<Vector2> wireOutline;   // the outline it was made from
+        float wireY;
+        bool plateHidden;
         MeshCollider meshCollider;
         readonly List<MeshCollider> partColliders = new List<MeshCollider>();
         Renderer materialSource;
@@ -221,6 +285,7 @@ namespace BDArmoryProcPanels
             SetLock(false);
             for (int i = 0; i < handles.Count; i++) if (handles[i] != null) Destroy(handles[i]);
             if (snapMarker != null) Destroy(snapMarker);
+            if (wireObject != null) { if (wireFilter.sharedMesh != null) Destroy(wireFilter.sharedMesh); Destroy(wireObject); }
             if (gizmo != null) gizmo.Destroy();
             VertexMode.Unregister(this);
             if (ReferenceEquals(EditorHandles.GizmoOwner, this)) { EditorHandles.GizmoOwner = null; EditorHandles.OwnerAxisHovered = false; }
@@ -294,6 +359,7 @@ namespace BDArmoryProcPanels
 
             if (editShape != lastEditShape) { VertexMode.Toggled(this); lastEditShape = editShape; MonoUtilities.RefreshPartContextWindow(part); }
             UpdateDragging();
+            ShowWireframe(VertexMode.Wireframe && lastOutline != null);
 
             if (cEdit != editShape || cEdges != editEdges || cSel != selected)
             {
@@ -910,12 +976,14 @@ namespace BDArmoryProcPanels
             selCorners.RemoveAll(i => i >= nCorners);
             float y = TopY();
             EnsureHandles(hp.Count);
+            UpdateHidden(hp, y, model, cam.transform.position);
             Vector3 up = model.TransformDirection(Vector3.up).normalized;
             Vector2 m2 = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
             int best = -1;
             float bestD = handlePickPixels;
             for (int i = 0; i < hp.Count; i++)
             {
+                if (handleHidden[i]) { handles[i].SetActive(false); continue; }
                 Vector3 world = model.TransformPoint(new Vector3(hp[i].x, y, hp[i].y));
                 float size = Mathf.Clamp(Vector3.Distance(cam.transform.position, world) * (i < nCorners ? 0.012f : 0.009f), 0.02f, 2f);
                 GameObject h = handles[i];
@@ -1260,6 +1328,44 @@ namespace BDArmoryProcPanels
             }
         }
 
+        void ShowWireframe(bool on)
+        {
+            if (on)
+            {
+                if (matWire == null) matWire = OverlayMaterial.Make(new Color(0.3f, 1f, 1f));
+                if (wireObject == null)
+                {
+                    wireObject = new GameObject(HandleName + "_wire");
+                    wireObject.transform.SetParent(ModelRoot(), false);
+                    wireFilter = wireObject.AddComponent<MeshFilter>();
+                    wireObject.AddComponent<MeshRenderer>().sharedMaterial = matWire;
+                }
+                float y = (lastY0 + lastY1) * 0.5f;
+                if (wireOutline != lastOutline || wireY != y)
+                {
+                    wireOutline = lastOutline; wireY = y;
+                    List<Vector3> v = new List<Vector3>();
+                    List<int> idx = new List<int>();
+                    for (int i = 0; i < lastOutline.Count; i++)
+                    {
+                        v.Add(new Vector3(lastOutline[i].x, y, lastOutline[i].y));
+                        idx.Add(i); idx.Add((i + 1) % lastOutline.Count);
+                    }
+                    if (wireFilter.sharedMesh != null) Destroy(wireFilter.sharedMesh);
+                    Mesh m = new Mesh();
+                    m.name = HandleName + "_wire";
+                    m.SetVertices(v);
+                    m.SetIndices(idx.ToArray(), MeshTopology.Lines, 0);
+                    m.RecalculateBounds();
+                    wireFilter.sharedMesh = m;
+                }
+            }
+            if (wireObject != null && wireObject.activeSelf != on) wireObject.SetActive(on);
+            if (on == plateHidden || meshRenderer == null) return;
+            plateHidden = on;
+            meshRenderer.enabled = !on;
+        }
+
         void ShowHandles(bool on)
         {
             for (int i = 0; i < handles.Count; i++) if (handles[i] != null && handles[i].activeSelf != on) handles[i].SetActive(on);
@@ -1423,6 +1529,7 @@ namespace BDArmoryProcPanels
             List<GameObject> shown = new List<GameObject>();
             for (int i = 0; i < handles.Count; i++) if (handles[i] != null && handles[i].activeSelf) { shown.Add(handles[i]); handles[i].SetActive(false); }
             if (snapMarker != null && snapMarker.activeSelf) { shown.Add(snapMarker); snapMarker.SetActive(false); }
+            ShowWireframe(false); // back next frame
             DragCube cube = DragCubeSystem.Instance.RenderProceduralDragCube(part); // handles kept out of the drag cube
             for (int i = 0; i < shown.Count; i++) shown[i].SetActive(true);
             part.DragCubes.ClearCubes();

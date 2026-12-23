@@ -73,6 +73,13 @@ static class MeshTest {
     var pv0=MeshGeometry.ParseVerts("-1,0,-1;1,0,-1;1,0,1;-1,0,1;0,-0.5,0;0,-0.5,0.5"); var pf0=MeshGeometry.ParseFaces("0 1 2 3;4 5",6); var pm0=new MeshData(); MeshGeometry.BuildShell(pv0,pf0,0.3f,1,pm0,null); oc=new Occlusion(pv0,pf0,pm0);
     oc.SetEye(new Vector3(0,4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden((pv0[0]+pv0[1])*0.5f,0,1)&&oc.Hidden(pv0[4],4,4)&&oc.Hidden((pv0[4]+pv0[5])*0.5f,4,5),"a thick plate shows its own vertices and edges, and hides what's under it");
     oc.SetEye(new Vector3(0,-4,0)); Check(!oc.Hidden(pv0[0],0,0)&&!oc.Hidden(pv0[4],4,4),"from below, everything shows");
+    // a flat panel in front of other panels' vertices: an L, so the notch lets you see past it
+    oc=Occlusion.Flat(new List<Vector2>{new Vector2(0,0),new Vector2(2,0),new Vector2(2,1),new Vector2(1,1),new Vector2(1,2),new Vector2(0,2)},0); oc.SetEye(new Vector3(0.5f,5,0.5f));
+    Check(oc.Hidden(new Vector3(0.5f,-1,0.5f),-1,-1),"a vertex behind another panel is hidden");
+    Check(!oc.Hidden(new Vector3(0.5f,1,0.5f),-1,-1),"in front of it: shown");
+    Check(!oc.Hidden(new Vector3(1.8f,-0.2f,1.8f),-1,-1)&&!oc.Hidden(new Vector3(4,-0.2f,0.5f),-1,-1),"past its edges, or through its notch: shown");
+    Check(!oc.Hidden(new Vector3(0.5f,-0.005f,0.5f),-1,-1,1-0.02f/5),"snapped onto it: shown");
+    Check(Occlusion.SegmentHitsBox(new Vector3(0,5,0),new Vector3(0,-5,0),new Vector3(-1,-1,-1),new Vector3(1,1,1))&&!Occlusion.SegmentHitsBox(new Vector3(0,5,0),new Vector3(0,2,0),new Vector3(-1,-1,-1),new Vector3(1,1,1))&&!Occlusion.SegmentHitsBox(new Vector3(3,5,0),new Vector3(3,-5,0),new Vector3(-1,-1,-1),new Vector3(1,1,1)),"box check: through, short of it, beside it");
     // speed on a big mesh
     int N0=32; var bv=new List<Vector3>(); var bf=new List<List<int>>(); for(int i=0;i<N0;i++) for(int j=0;j<N0;j++) bv.Add(new Vector3(i,(float)Math.Sin(i*0.7+j),j)); for(int i=0;i<N0-1;i++) for(int j=0;j<N0-1;j++) bf.Add(new List<int>{i*N0+j,i*N0+j+1,(i+1)*N0+j+1,(i+1)*N0+j}); var bm=new MeshData(); MeshGeometry.BuildShell(bv,bf,0.1f,1,bm,null); oc=new Occlusion(bv,bf,bm); oc.SetEye(new Vector3(-20,10,-20));
     var sw=System.Diagnostics.Stopwatch.StartNew(); int hn=0; for(int i=0;i<bv.Count;i++) if(oc.Hidden(bv[i],i,i)) hn++; Console.WriteLine("     1024 vertices, "+bm.middle.Count+" triangles: "+hn+" hidden, "+sw.ElapsedMilliseconds+" ms");
