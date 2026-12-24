@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace BDArmoryProcPanels
 {
@@ -23,6 +24,7 @@ namespace BDArmoryProcPanels
         {
             Mesh m = new Mesh();
             m.name = name;
+            m.indexFormat = Indices(v.Count);
             m.SetVertices(v);
             m.SetNormals(n);
             m.SetUVs(0, uv);
@@ -31,6 +33,9 @@ namespace BDArmoryProcPanels
             m.RecalculateTangents();
             return m;
         }
+
+        // Unity's usual 16-bit indices only reach this many vertices.
+        public static IndexFormat Indices(int vertices) { return vertices > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16; }
     }
 
     public static class MeshGeometry
@@ -347,6 +352,7 @@ namespace BDArmoryProcPanels
             int[][] next = new int[nt][]; // per triangle and edge: the triangle joined there, or -1
             for (int t = 0; t < nt; t++) next[t] = new[] { -1, -1, -1 };
             List<int[]> sharp = new List<int[]>(); // t, its edge, u, its edge
+            List<int[]>[] sharpAt = new List<int[]>[nt]; // the same, by triangle
             foreach (KeyValuePair<long, List<int>> kv in EdgeMap(tris))
             {
                 List<int> left = new List<int>(kv.Value);
@@ -361,7 +367,13 @@ namespace BDArmoryProcPanels
                         }
                     int t = left[bi], u = left[bj], te = EdgeIndex(tris[t], kv.Key), ue = EdgeIndex(tris[u], kv.Key);
                     if (best <= (mergeAngles || faceOf[t] == faceOf[u] ? MinFold : FlatFold)) { next[t][te] = u; next[u][ue] = t; }
-                    else if (mergeAngles) sharp.Add(new[] { t, te, u, ue });
+                    else if (mergeAngles)
+                    {
+                        int[] s = { t, te, u, ue };
+                        sharp.Add(s);
+                        (sharpAt[t] ?? (sharpAt[t] = new List<int[]>())).Add(s);
+                        (sharpAt[u] ?? (sharpAt[u] = new List<int[]>())).Add(s);
+                    }
                     left.RemoveAt(bj); left.RemoveAt(bi);
                 }
             }
@@ -387,11 +399,12 @@ namespace BDArmoryProcPanels
                         {
                             int tmp = tris[u][1]; tris[u][1] = tris[u][2]; tris[u][2] = tmp;
                             tmp = next[u][0]; next[u][0] = next[u][2]; next[u][2] = tmp; // edges 0 and 2 swap with it
-                            for (int i = 0; i < sharp.Count; i++)
-                            {
-                                if (sharp[i][0] == u && sharp[i][1] != 1) sharp[i][1] = 2 - sharp[i][1];
-                                if (sharp[i][2] == u && sharp[i][3] != 1) sharp[i][3] = 2 - sharp[i][3];
-                            }
+                            if (sharpAt[u] != null)
+                                foreach (int[] s in sharpAt[u])
+                                {
+                                    if (s[0] == u && s[1] != 1) s[1] = 2 - s[1];
+                                    if (s[2] == u && s[3] != 1) s[3] = 2 - s[3];
+                                }
                         }
                         else if (clash) // a twisted loop (Moebius strip) has to be cut somewhere
                         {
@@ -517,18 +530,37 @@ namespace BDArmoryProcPanels
             int[] order = new int[v.Count], same = new int[v.Count];
             for (int i = 0; i < order.Length; i++) { order[i] = i; same[i] = i; }
             Array.Sort(order, (a, b) => v[a].x != v[b].x ? v[a].x.CompareTo(v[b].x) : a.CompareTo(b));
+            // the ones kept so far, by grid cell; anything within reach is in the same cell or one next to it
+            Dictionary<Cell, List<int>> kept = new Dictionary<Cell, List<int>>();
             for (int i = 0; i < order.Length; i++)
             {
-                if (same[order[i]] != order[i]) continue;
-                for (int j = i + 1; j < order.Length && v[order[j]].x - v[order[i]].x <= distance; j++)
-                    if (same[order[j]] == order[j] && (v[order[j]] - v[order[i]]).magnitude <= distance) same[order[j]] = order[i];
+                Vector3 p = v[order[i]];
+                Cell c = new Cell { x = (long)Math.Floor(p.x / (double)distance), y = (long)Math.Floor(p.y / (double)distance), z = (long)Math.Floor(p.z / (double)distance) };
+                int first = int.MaxValue; // place in the order of the earliest one within reach
+                List<int> l;
+                for (int n = 0; n < 27; n++)
+                {
+                    if (!kept.TryGetValue(new Cell { x = c.x + n % 3 - 1, y = c.y + n / 3 % 3 - 1, z = c.z + n / 9 - 1 }, out l)) continue;
+                    foreach (int k in l) if (k < first && (p - v[order[k]]).magnitude <= distance) first = k;
+                }
+                if (first != int.MaxValue) { same[order[i]] = order[first]; continue; }
+                if (!kept.TryGetValue(c, out l)) { l = new List<int>(1); kept[c] = l; }
+                l.Add(i);
             }
             return same;
         }
 
+        struct Cell : IEquatable<Cell>
+        {
+            public long x, y, z;
+            public bool Equals(Cell o) { return x == o.x && y == o.y && z == o.z; }
+            public override bool Equals(object o) { return o is Cell && Equals((Cell)o); }
+            public override int GetHashCode() { return (int)(x * 73856093L ^ y * 19349663L ^ z * 83492791L); }
+        }
+
         static Dictionary<long, List<int>> EdgeMap(List<int[]> tris)
         {
-            Dictionary<long, List<int>> map = new Dictionary<long, List<int>>();
+            Dictionary<long, List<int>> map = new Dictionary<long, List<int>>(PickedItems.ByEdge);
             for (int t = 0; t < tris.Count; t++)
                 for (int e = 0; e < 3; e++)
                 {
@@ -634,10 +666,9 @@ namespace BDArmoryProcPanels
                 Vector3 V = Vector3.Cross(n, U);
                 float span = 0;
                 List<int> cluster = new List<int> { seed };
-                HashSet<int> pts = new HashSet<int>(tris[seed]);
                 float sumArea = TriArea(verts, tris[seed]);
                 owner[seed] = seed;
-                List<int> hull = Hull2D(pts, verts, o, U, V);
+                List<int> hull = Hull2D(new HashSet<int>(tris[seed]), verts, o, U, V);
                 Queue<int> q = new Queue<int>(); q.Enqueue(seed);
                 while (q.Count > 0)
                 {
@@ -658,13 +689,13 @@ namespace BDArmoryProcPanels
                                 if (Mathf.Abs(Vector3.Dot(d, n)) > 1e-4f + span * 1e-4f) { flat = false; break; }
                             }
                             if (!flat) continue;
-                            HashSet<int> tryPts = new HashSet<int>(pts);
+                            HashSet<int> tryPts = new HashSet<int>(hull);
                             for (int k = 0; k < 3; k++) tryPts.Add(tris[u][k]);
                             List<int> tryHull = Hull2D(tryPts, verts, o, U, V);
                             float tryArea = sumArea + TriArea(verts, tris[u]);
                             float hullArea = PolyArea(tryHull, verts, o, U, V);
                             if (tryHull.Count > MaxHullCorners || hullArea > tryArea * 1.001f + 1e-7f) continue; // not convex together
-                            owner[u] = seed; cluster.Add(u); pts = tryPts; hull = tryHull; sumArea = tryArea;
+                            owner[u] = seed; cluster.Add(u); hull = tryHull; sumArea = tryArea;
                             q.Enqueue(u);
                         }
                     }
@@ -842,8 +873,8 @@ namespace BDArmoryProcPanels
         public static int DeleteFaces(List<List<int>> faces, Predicate<List<int>> which)
         {
             List<List<int>> removed = faces.FindAll(f => f.Count > 2 && which(f));
-            faces.RemoveAll(removed.Contains);
-            for (int f = 0; f < removed.Count; f++) KeepEdges(faces, removed[f], null);
+            faces.RemoveAll(new HashSet<List<int>>(removed).Contains);
+            KeepEdges(faces, removed, null);
             return removed.Count;
         }
 
@@ -851,7 +882,7 @@ namespace BDArmoryProcPanels
         // as loose ones. Returns the number of edges deleted.
         public static int DeleteEdges(List<List<int>> faces, Func<int, int, bool> which)
         {
-            HashSet<long> edges = new HashSet<long>();
+            HashSet<long> edges = new HashSet<long>(PickedItems.ByEdge);
             List<List<int>> removed = new List<List<int>>();
             for (int f = 0; f < faces.Count; f++)
             {
@@ -865,20 +896,22 @@ namespace BDArmoryProcPanels
                 }
                 if (hit) removed.Add(faces[f]);
             }
-            faces.RemoveAll(removed.Contains);
-            for (int f = 0; f < removed.Count; f++) KeepEdges(faces, removed[f], which);
+            faces.RemoveAll(new HashSet<List<int>>(removed).Contains);
+            KeepEdges(faces, removed, which);
             return edges.Count;
         }
 
-        // Adds the edges of a removed face that no other face has, except the deleted ones.
-        static void KeepEdges(List<List<int>> faces, List<int> face, Func<int, int, bool> deleted)
+        // Adds the edges of removed faces that no other face has, except the deleted ones.
+        static void KeepEdges(List<List<int>> faces, List<List<int>> removed, Func<int, int, bool> deleted)
         {
-            for (int j = 0; j < face.Count; j++)
-            {
-                int a = face[j], b = face[(j + 1) % face.Count];
-                if (deleted != null && deleted(a, b)) continue;
-                if (!HasEdge(faces, a, b)) faces.Add(new List<int> { a, b });
-            }
+            HashSet<long> have = PickedItems.EdgeKeys(faces.ConvertAll(f => f.ToArray()));
+            foreach (List<int> face in removed)
+                for (int j = 0; j < face.Count; j++)
+                {
+                    int a = face[j], b = face[(j + 1) % face.Count];
+                    if (deleted != null && deleted(a, b)) continue;
+                    if (have.Add(EdgeKey(a, b))) faces.Add(new List<int> { a, b });
+                }
         }
 
         // Blender-style extrude: duplicates the selected vertices and joins each selected edge (two selected
@@ -887,7 +920,7 @@ namespace BDArmoryProcPanels
         {
             Dictionary<int, int> copy = new Dictionary<int, int>();
             for (int i = 0; i < sel.Count; i++) { copy[sel[i]] = verts.Count; verts.Add(verts[sel[i]]); }
-            HashSet<long> done = new HashSet<long>();
+            HashSet<long> done = new HashSet<long>(PickedItems.ByEdge);
             int faceCount = faces.Count;
             for (int f = 0; f < faceCount; f++)
             {

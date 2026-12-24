@@ -29,7 +29,7 @@ namespace BDArmoryProcPanels
         [KSPField] public float maxSize = 32f;          // vertices stay within +/- maxSize of the part origin
         [KSPField] public float uvScale = 1f;
         [KSPField] public float defaultArmor = 25f;
-        [KSPField] public int maxVerts = 1024;
+        [KSPField] public int maxVerts = int.MaxValue;  // no limit, unless the part config sets one. SlopForge reads this too
         [KSPField] public float gridSnap = 0.05f;      // Ctrl-drag snap step (m)
         [KSPField] public float pickPixels = 14f;
         [KSPField] public float vertexSnapPixels = 18f;
@@ -76,7 +76,7 @@ namespace BDArmoryProcPanels
             UI_ChooseOption(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, options = new[] { "Exact", "Simple", "Flat" }, display = new[] { "Exact", "Simple", "Flat, no physics" })]
         public string hitboxMode = "Exact";
         [KSPField(isPersistant = true, guiActiveEditor = false, guiName = "Most hitboxes"),
-            UI_FloatRange(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, minValue = 1f, maxValue = 32f, stepIncrement = 1f)]
+            UI_FloatRange(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, minValue = 1f, maxValue = 128f, stepIncrement = 1f)]
         public float hitboxCount = 8f;
 
         [KSPEvent(guiActiveEditor = true, guiName = "Merge vertices in the same place")] public void EvMergeSame() { MergeSamePlace(); }
@@ -159,7 +159,6 @@ namespace BDArmoryProcPanels
         {
             Transform model = ModelRoot();
             bool edge = VertexMode.Kind == SelectKind.Edge;
-            if (edge) RebuildEdgeList();
             int found = -1;
             for (int i = 0; i < (edge ? edges.Count : verts.Count); i++)
             {
@@ -269,7 +268,7 @@ namespace BDArmoryProcPanels
 
         int HitboxLimit
         {
-            get { return hitboxMode == "Flat" ? Hitboxes.Flat : hitboxMode == "Simple" ? Mathf.Clamp(Mathf.RoundToInt(hitboxCount), 1, 32) : Hitboxes.Exact; }
+            get { return hitboxMode == "Flat" ? Hitboxes.Flat : hitboxMode == "Simple" ? Mathf.Clamp(Mathf.RoundToInt(hitboxCount), 1, 128) : Hitboxes.Exact; }
         }
 
         // Flat panels are physicsless, like KSP's own small parts: no rigidbody or joint, and their mass is carried
@@ -309,8 +308,8 @@ namespace BDArmoryProcPanels
         {
             meshVerts = MeshGeometry.FormatVerts(verts);
             meshFaces = MeshGeometry.FormatFaces(faces);
-            PushToCounterparts();
-            Rebuild();
+            PushToCounterparts(!fireShipModified);
+            Rebuild(!fireShipModified);
             SelectionChanged();
             if (fireShipModified)
             {
@@ -325,7 +324,7 @@ namespace BDArmoryProcPanels
         }
 
         // Gives every symmetry counterpart this part's shape (mirrored for mirror symmetry).
-        void PushToCounterparts()
+        void PushToCounterparts(bool dragging = false)
         {
             for (int i = 0; i < part.symmetryCounterparts.Count; i++)
             {
@@ -334,7 +333,7 @@ namespace BDArmoryProcPanels
                 if (m == null) continue;
                 m.meshVerts = MeshGeometry.FormatVerts(VertsForCounterpart(m)); // mirrored for mirror symmetry
                 m.meshFaces = meshFaces;
-                m.LoadShape(); m.Rebuild();
+                m.LoadShape(); m.Rebuild(dragging);
                 m.committedVerts = m.meshVerts; m.committedFaces = m.meshFaces;
             }
         }
@@ -574,9 +573,8 @@ namespace BDArmoryProcPanels
             bool overUI = EditorHandles.OverUI;
 
             // ---- place handles ----
-            RebuildEdgeList();
-            EnsureHandleCount(vHandles, verts.Count, matVert);
-            EnsureHandleCount(eHandles, edges.Count, matEdge);
+            EnsureHandleCount(vHandles, verts.Count);
+            EnsureHandleCount(eHandles, edges.Count);
             UpdateHidden(cam, model);
             HidePlate(VertexMode.Wireframe);
             HashSet<int> sel = new HashSet<int>(selection);
@@ -584,24 +582,27 @@ namespace BDArmoryProcPanels
             HashSet<long> selEdges = VertexMode.Kind == SelectKind.Vertex ? new HashSet<long>() : PickedItems.EdgeKeys(SelectedItems(VertexMode.Kind));
             float bestV = pickPixels, bestE = pickPixels;
             int hv = -1, he = -1;
+            bool fewV = verts.Count <= ManyHandles, fewE = edges.Count <= ManyHandles;
             for (int i = 0; i < verts.Count; i++)
             {
                 // only what clicks select can be picked, but selected vertices always show
                 bool pick = VertexMode.Kind == SelectKind.Vertex;
-                if (vertHidden[i] || !(pick || sel.Contains(i))) { vHandles[i].SetActive(false); continue; }
+                if (vertHidden[i] || !(pick || sel.Contains(i))) { HideHandle(vHandles[i]); continue; }
                 Vector3 w = model.TransformPoint(verts[i]);
-                PlaceHandle(vHandles[i], w, cam, 0.010f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
-                if (pick && sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestV) { bestV = d; hv = i; } }
+                float d = sp.z > 0 ? (new Vector2(sp.x, sp.y) - m2).magnitude : float.MaxValue;
+                if (fewV || d < HandlePixels || sel.Contains(i)) PlaceHandle(vHandles, i, matVert, w, cam, 0.010f); else HideHandle(vHandles[i]);
+                if (pick && d < bestV) { bestV = d; hv = i; }
             }
             for (int i = 0; i < edges.Count; i++)
             {
                 bool pick = VertexMode.Kind == SelectKind.Edge;
-                if (edgeHidden[i] || !(pick || selEdges.Contains(PickedItems.EdgeKey(edges[i][0], edges[i][1])))) { eHandles[i].SetActive(false); continue; }
+                if (edgeHidden[i] || !(pick || selEdges.Contains(PickedItems.EdgeKey(edges[i][0], edges[i][1])))) { HideHandle(eHandles[i]); continue; }
                 Vector3 w = model.TransformPoint((verts[edges[i][0]] + verts[edges[i][1]]) * 0.5f);
-                PlaceHandle(eHandles[i], w, cam, 0.007f);
                 Vector3 sp = cam.WorldToScreenPoint(w);
-                if (pick && sp.z > 0) { float d = (new Vector2(sp.x, sp.y) - m2).magnitude; if (d < bestE) { bestE = d; he = i; } }
+                float d = sp.z > 0 ? (new Vector2(sp.x, sp.y) - m2).magnitude : float.MaxValue;
+                if (fewE || d < HandlePixels || selEdges.Contains(PickedItems.EdgeKey(edges[i][0], edges[i][1]))) PlaceHandle(eHandles, i, matEdge, w, cam, 0.007f); else HideHandle(eHandles[i]);
+                if (pick && d < bestE) { bestE = d; he = i; }
             }
 
             // ---- gizmo ----
@@ -982,19 +983,21 @@ namespace BDArmoryProcPanels
 
         // =====================================================================
         // Mesh, wireframe and colliders
-        void Rebuild()
+        // dragging: the hitboxes wait until the drag ends, as a detailed mesh can have thousands.
+        void Rebuild(bool dragging = false)
         {
             EnsureMeshObject();
             float t = Mathf.Max(CurrentArmor() / 1000f, 0.0005f);
             MeshData md = new MeshData();
             List<Vector3[]> tris = new List<Vector3[]>();
-            float area = MeshGeometry.BuildShell(verts, faces, t, uvScale, md, tris, HitboxLimit, mergeAngles);
+            float area = MeshGeometry.BuildShell(verts, faces, t, uvScale, md, dragging ? null : tris, HitboxLimit, mergeAngles);
 
             shell = md;
             Mesh old = meshFilter.sharedMesh;
             meshFilter.sharedMesh = md.ToMesh(MeshObjectName);
             if (old != null && old.name == MeshObjectName) Destroy(old);
-            BuildColliders(tris, t);
+            if (!dragging) BuildColliders(tris, t);
+            RebuildEdgeList();
             BuildWire();
 
             panelArea = area;
@@ -1006,7 +1009,7 @@ namespace BDArmoryProcPanels
                 if (hp.Armor > hp.maxSupportedArmor) hp.Armor = hp.maxSupportedArmor;
                 hp.ArmorSetup(null, null);
             }
-            if (isActiveAndEnabled && dragAxis < 0) StartCoroutine(UpdateDrag()); // not every frame of a drag
+            if (isActiveAndEnabled && !dragging) StartCoroutine(UpdateDrag()); // not every frame of a drag
         }
 
         void BuildColliders(List<Vector3[]> tris, float t)
@@ -1049,7 +1052,7 @@ namespace BDArmoryProcPanels
         void RebuildEdgeList()
         {
             edges.Clear();
-            HashSet<long> seen = new HashSet<long>();
+            HashSet<long> seen = new HashSet<long>(PickedItems.ByEdge);
             for (int f = 0; f < faces.Count; f++)
                 for (int j = 0; j < faces[f].Count; j++)
                 {
@@ -1062,7 +1065,6 @@ namespace BDArmoryProcPanels
         void BuildWire()
         {
             if (wireObject == null) return;
-            RebuildEdgeList();
             List<Vector3> v = new List<Vector3>(verts);
             List<int> idx = new List<int>();
             wireWhole = VertexMode.Wireframe;
@@ -1092,6 +1094,7 @@ namespace BDArmoryProcPanels
             Mesh old = wireFilter.sharedMesh;
             Mesh m = new Mesh();
             m.name = HandleName + "_wire";
+            m.indexFormat = MeshData.Indices(v.Count);
             m.SetVertices(v);
             m.SetIndices(idx.ToArray(), MeshTopology.Lines, 0);
             m.RecalculateBounds();
@@ -1218,23 +1221,31 @@ namespace BDArmoryProcPanels
             }
         }
 
-        void EnsureHandleCount(List<GameObject> list, int count, Material mat)
+        // A mesh with more than this only shows the handles around the cursor, and the selected ones: each is an object of its own.
+        const int ManyHandles = 1500;
+        const float HandlePixels = 150f;
+
+        // Handles are made when they're first shown; until then they're null.
+        void EnsureHandleCount(List<GameObject> list, int count)
         {
-            while (list.Count < count)
+            while (list.Count < count) list.Add(null);
+            for (int i = count; i < list.Count; i++) HideHandle(list[i]); // PlaceHandle shows the others
+        }
+
+        static void HideHandle(GameObject h) { if (h != null && h.activeSelf) h.SetActive(false); }
+
+        void PlaceHandle(List<GameObject> list, int i, Material mat, Vector3 world, Camera cam, float k)
+        {
+            GameObject h = list[i];
+            if (h == null)
             {
-                GameObject h = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                h = list[i] = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 h.name = HandleName;
                 Collider c = h.GetComponent<Collider>();
                 if (c != null) DestroyImmediate(c);
                 h.transform.SetParent(part.transform, true);
                 SetMat(h, mat);
-                list.Add(h);
             }
-            for (int i = count; i < list.Count; i++) list[i].SetActive(false); // PlaceHandle shows the others
-        }
-
-        void PlaceHandle(GameObject h, Vector3 world, Camera cam, float k)
-        {
             float size = Mathf.Clamp(Vector3.Distance(cam.transform.position, world) * k, 0.006f, 1f);
             h.transform.position = world;
             h.transform.rotation = ModelRoot().rotation;
@@ -1244,6 +1255,7 @@ namespace BDArmoryProcPanels
 
         static void SetMat(GameObject g, Material m)
         {
+            if (g == null || !g.activeSelf) return;
             Renderer r = g.GetComponent<Renderer>();
             if (r != null && m != null && r.sharedMaterial != m) r.sharedMaterial = m;
         }

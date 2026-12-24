@@ -31,6 +31,8 @@ namespace UnityEngine
         public float magnitude { get { return (float)Math.Sqrt(x * x + y * y + z * z); } }
         public float sqrMagnitude { get { return x * x + y * y + z * z; } }
         public Vector3 normalized { get { float m = magnitude; return new Vector3(x / m, y / m, z / m); } }
+        public static Vector3 Min(Vector3 a, Vector3 b) { return new Vector3(Math.Min(a.x, b.x), Math.Min(a.y, b.y), Math.Min(a.z, b.z)); }
+        public static Vector3 Max(Vector3 a, Vector3 b) { return new Vector3(Math.Max(a.x, b.x), Math.Max(a.y, b.y), Math.Max(a.z, b.z)); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
         public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
         public static Vector3 operator -(Vector3 a) { return new Vector3(-a.x, -a.y, -a.z); }
@@ -124,7 +126,7 @@ namespace UnityEngine
     public struct Bounds { public Vector3 min, max; public Bounds(Vector3 c, Vector3 s) { min = c - s * 0.5f; max = c + s * 0.5f; } }
     public class Mesh : Object
     {
-        public List<Vector3> V, N; public List<int> T;
+        public List<Vector3> V, N; public List<int> T; public UnityEngine.Rendering.IndexFormat indexFormat;
         public void SetVertices(List<Vector3> v) { V = v; }
         public void SetNormals(List<Vector3> n) { N = n; }
         public void SetUVs(int c, List<Vector2> u) { }
@@ -256,3 +258,4 @@ namespace BDArmoryProcPanels
     }
 }
 namespace BDArmoryProcPanels { public static class WeldMode { public static bool CursorOver { get { return false; } } } }
+namespace UnityEngine.Rendering { public enum IndexFormat { UInt16, UInt32 } }

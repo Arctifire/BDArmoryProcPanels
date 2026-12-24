@@ -11,6 +11,14 @@ namespace BDArmoryProcPanels
     // of its corners.
     public class PickedItems
     {
+        // An edge key's own hash is its two vertices xor'ed, which is the same for most edges of a regular mesh.
+        class KeyHash : IEqualityComparer<long>
+        {
+            public bool Equals(long a, long b) { return a == b; }
+            public int GetHashCode(long k) { return (int)((ulong)k * 0x9E3779B97F4A7C15UL >> 32); }
+        }
+        public static readonly IEqualityComparer<long> ByEdge = new KeyHash();
+
         readonly List<int[]> items = new List<int[]>();
         readonly HashSet<int> made = new HashSet<int>(); // the selection these items made
 
@@ -24,7 +32,7 @@ namespace BDArmoryProcPanels
                 return found;
             }
             HashSet<int> sel = new HashSet<int>(selection);
-            HashSet<long> seen = new HashSet<long>();
+            HashSet<long> seen = new HashSet<long>(ByEdge);
             for (int f = 0; f < faces.Count; f++)
             {
                 List<int> face = faces[f];
@@ -76,7 +84,7 @@ namespace BDArmoryProcPanels
         // The edges that are items, or sides of them.
         public static HashSet<long> EdgeKeys(List<int[]> of)
         {
-            HashSet<long> keys = new HashSet<long>();
+            HashSet<long> keys = new HashSet<long>(ByEdge);
             for (int i = 0; i < of.Count; i++)
                 for (int j = 0; j < of[i].Length; j++) keys.Add(EdgeKey(of[i][j], of[i][(j + 1) % of[i].Length]));
             return keys;

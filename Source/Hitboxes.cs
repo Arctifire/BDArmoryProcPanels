@@ -27,8 +27,18 @@ namespace BDArmoryProcPanels
 
         static Box Fit(List<Vector3> v, List<int[]> tris, List<int> set, float t)
         {
-            int step = Mathf.Max(1, set.Count / Samples);
-            return Fit(v, tris, set, t, step);
+            return Fit(v, tris, Sample(set), t, 1);
+        }
+
+        // Some of the triangles, spread over the whole set. Not evenly: a regular mesh repeats itself, and every so many
+        // triangles can turn out to be a single row of it.
+        static List<int> Sample(List<int> set)
+        {
+            int step = set.Count / Samples;
+            if (step < 2) return set;
+            List<int> look = new List<int>();
+            for (int i = 0, n = 0; i + step <= set.Count; i += step, n++) look.Add(set[i + (int)((uint)n * 2654435761u >> 8) % step]);
+            return look;
         }
 
         static Box Fit(List<Vector3> v, List<int[]> tris, List<int> set, float t, int step)
@@ -179,13 +189,7 @@ namespace BDArmoryProcPanels
         {
             a = b = null;
             if (set.Count < 2) return false;
-            List<int> look = set;
-            if (set.Count > Samples)
-            {
-                look = new List<int>();
-                int step = set.Count / Samples;
-                for (int i = 0; i < set.Count; i += step) look.Add(set[i]);
-            }
+            List<int> look = Sample(set);
             float best = box.volume * 0.97f; // not worth a hitbox otherwise
             int bestAxis = -1, bestKind = 0;
             List<int> p = new List<int>(), q = new List<int>();

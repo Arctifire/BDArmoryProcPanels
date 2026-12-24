@@ -67,7 +67,7 @@ in any mix.
 * **Merge angles** and **Hitbox** come from the mesh panel closest to the root, if there is one. A **Flat** hitbox becomes
   **Exact**, because it can't follow several panels.
 * Panels on the other side that weren't welded stay, without symmetry.
-* A mesh can have up to 1024 vertices and reach 32 m from its middle. If it would be bigger, nothing is changed.
+* A mesh can reach 32 m from its middle. If it would be bigger, nothing is changed. There's no limit on vertices.
 * **Turn into mesh panels, not joined** makes each selected panel a mesh panel of its own. These keep their symmetry, so
   counterparts always come along.
 * **Ctrl+Z** brings the panels back.
@@ -154,14 +154,17 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
 * **Symmetry:** edits copy to symmetry counterparts. With radial symmetry the counterparts get the
   same shape. With mirror symmetry each vertex is reflected across the mirror plane, so the other side
   is a true mirror image. You can edit either side.
-* Limits: up to 1024 vertices, within ±32 m of the part's origin. Both are set in `MeshArmor.cfg`.
+* There's no limit on vertices, but big meshes are slower to edit and make bigger craft files. Above 1,500 vertices (or
+  lines), only the handles around the cursor and the selected ones show. Use the **Simple** hitbox for detailed meshes.
+  To set a limit, add `maxVerts = <number>` to the `ModuleBDMeshArmor` module in `MeshArmor.cfg`.
+* Vertices stay within ±32 m of the part's origin (`maxSize` in the same file).
 * If another mod (EditorExtensions, say) also uses N, F, E or M, both act on the key.
 
 ## Mesh armour hitboxes
 **Hitbox** in a mesh panel's right-click menu sets what shots hit. The panel looks the same with all of them.
 * **Exact**: one hitbox per flat patch, so nearly one per triangle on curved shapes. Tens of thousands of them on one
   craft can hang the game at launch.
-* **Simple**: at most the number you pick (1 to 32), wrapped around chunks of the mesh.
+* **Simple**: at most the number you pick (1 to 128), wrapped around chunks of the mesh.
 * **Flat**: one flat plate through the middle of the mesh, as thick as the armour. The panel is physicsless: it has no
   rigidbody or joint, its mass is carried by the part it's on, and it doesn't float. A craft's root part always gets
   physics. BDArmory ignores the target's own speed when a bullet hits a physicsless part.
