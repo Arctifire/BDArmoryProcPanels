@@ -62,6 +62,11 @@ namespace BDArmoryProcPanels
         [KSPField(guiActiveEditor = true, guiName = "Panel area", guiFormat = "F3", guiUnits = " m²")]
         public float panelArea = 1f;
 
+        // Off: faces that meet at an angle are separate plates with square edges, instead of sharing mitred corners.
+        [KSPField(isPersistant = true, guiActiveEditor = true, guiName = "Merge angles"),
+            UI_Toggle(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, disabledText = "Off", enabledText = "On")]
+        public bool mergeAngles = true;
+
         // Exact: one collider per flat patch. Simple: at most hitboxCount. Flat: one flat plate, and the part is physicsless.
         [KSPField(isPersistant = true, guiActiveEditor = true, guiName = "Hitbox"),
             UI_ChooseOption(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, options = new[] { "Exact", "Simple", "Flat" }, display = new[] { "Exact", "Simple", "Flat, no physics" })]
@@ -69,18 +74,8 @@ namespace BDArmoryProcPanels
         [KSPField(isPersistant = true, guiActiveEditor = false, guiName = "Most hitboxes"),
             UI_FloatRange(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.Editor, minValue = 1f, maxValue = 32f, stepIncrement = 1f)]
         public float hitboxCount = 8f;
-        [KSPEvent(guiActiveEditor = true, guiName = "Use this hitbox on all mesh panels")] public void EvHitboxAll() { CopyHitboxToAll(); }
 
-        [KSPEvent(guiActiveEditor = true, guiName = "Add vertex (N)")] public void EvAddVertex() { AddVertexAt(SelectionCentroid() + new Vector3(0.1f, 0, 0)); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Make edge / face (F)")] public void EvMakeFace() { MakeFace(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Extrude (E)")] public void EvExtrude() { Extrude(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Merge selected (M)")] public void EvMerge() { MergeSelected(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Delete face")] public void EvDeleteFaces() { DeleteFaces(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Delete line")] public void EvDeleteEdges() { DeleteEdges(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Delete vertices")] public void EvDelete() { DeleteSelected(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Select all")] public void EvSelectAll() { selection.Clear(); for (int i = 0; i < verts.Count; i++) selection.Add(i); TargetToSelection(); SelectionChanged(); }
-        [KSPEvent(guiActiveEditor = true, guiName = "Hide all draggers")] public void EvToggleHandles() { EditorHandles.Hidden = !EditorHandles.Hidden; Events["EvToggleHandles"].guiName = EditorHandles.ButtonName; }
-        [KSPEvent(guiActiveEditor = true, guiName = "Select none")] public void EvSelectNone() { selection.Clear(); target.Clear(); SelectionChanged(); }
+        [KSPEvent(guiActiveEditor = true, guiName = "Merge vertices in the same place")] public void EvMergeSame() { MergeSamePlace(); }
 
         // ---------- state ----------
         const string MeshObjectName = "BDPP_MeshArmorMesh";
@@ -96,6 +91,7 @@ namespace BDArmoryProcPanels
         string committedVerts, committedFaces; // last finished state, for Ctrl+Z
         float builtThick = -1;
         int builtHitboxes = int.MinValue;
+        bool builtMerge;
         GameObject meshObject, wireObject;
         MeshFilter meshFilter, wireFilter;
         MeshRenderer meshRenderer, wireRenderer;
@@ -272,21 +268,6 @@ namespace BDArmoryProcPanels
                 part.physicalSignificance = part.previousPhysicalSignificance = none ? Part.PhysicalSignificance.NONE : Part.PhysicalSignificance.FULL;
         }
 
-        void CopyHitboxToAll()
-        {
-            if (EditorLogic.fetch == null || EditorLogic.fetch.ship == null) return;
-            int n = 0;
-            foreach (Part p in EditorLogic.fetch.ship.parts)
-            {
-                ModuleBDMeshArmor m = p != null ? p.FindModuleImplementing<ModuleBDMeshArmor>() : null;
-                if (m == null) continue;
-                m.hitboxMode = hitboxMode; m.hitboxCount = hitboxCount; // each part rebuilds itself in Update
-                n++;
-            }
-            Message(n + (n == 1 ? " panel uses" : " panels use") + " this hitbox");
-            MeshUndo.FireShipModified();
-        }
-
         float CurrentArmor() { return hp != null && hp.Armor > 0 ? hp.Armor : defaultArmor; }
 
         Transform ModelRoot()
@@ -408,6 +389,17 @@ namespace BDArmoryProcPanels
             Commit();
         }
 
+        // Goes over the whole mesh, whatever is selected.
+        void MergeSamePlace()
+        {
+            int n = MeshGeometry.MergeSamePlace(verts, faces);
+            if (n == 0) { Message("no vertices are in the same place"); return; }
+            selection.Clear();
+            TargetToSelection();
+            Commit();
+            Message(n == 1 ? "merged 1 vertex into another" : "merged " + n + " vertices into others");
+        }
+
         // The Delete key: whatever clicks select goes.
         void DeletePicked()
         {
@@ -482,8 +474,7 @@ namespace BDArmoryProcPanels
             Fields["selX"].guiActiveEditor = sel;
             Fields["selY"].guiActiveEditor = sel;
             Fields["selZ"].guiActiveEditor = sel;
-            string[] evs = { "EvToggleHandles", "EvAddVertex", "EvMakeFace", "EvExtrude", "EvMerge", "EvDeleteFaces", "EvDeleteEdges", "EvDelete", "EvSelectAll", "EvSelectNone" };
-            for (int i = 0; i < evs.Length; i++) Events[evs[i]].guiActiveEditor = e;
+            Events["EvMergeSame"].guiActiveEditor = e;
         }
 
         // Typed / slid X, Y, Z values move the whole selection by the difference.
@@ -508,6 +499,7 @@ namespace BDArmoryProcPanels
         {
             if (!HighLogic.LoadedSceneIsEditor) return;
             if (meshVerts != builtVerts || meshFaces != builtFaces) { LoadShape(); Rebuild(); SelectionChanged(); }
+            if (mergeAngles != builtMerge) Rebuild();
             if (HitboxLimit != builtHitboxes) { ApplyPhysics(); Rebuild(); UpdateFieldVisibility(); MonoUtilities.RefreshPartContextWindow(part); }
 
             // New symmetry copies start as plain clones: the part being placed sends them its (mirrored) shape.
@@ -528,7 +520,6 @@ namespace BDArmoryProcPanels
 
         void UpdateEditor()
         {
-            if (Events["EvToggleHandles"].guiName != EditorHandles.ButtonName) Events["EvToggleHandles"].guiName = EditorHandles.ButtonName;
             bool active = editMesh && VertexMode.CanEdit && !EditorHandles.Hidden && EditorLogic.fetch != null && EditorLogic.SelectedPart == null;
             Camera cam = active ? (EditorLogic.fetch.editorCamera != null ? EditorLogic.fetch.editorCamera : Camera.main) : null;
             if (!active || cam == null)
@@ -551,7 +542,7 @@ namespace BDArmoryProcPanels
             Transform model = ModelRoot();
             Vector3 mouse = Input.mousePosition;
             Vector2 m2 = new Vector2(mouse.x, mouse.y);
-            bool overUI = EditorHandles.CursorOverWindow || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject());
+            bool overUI = EditorHandles.OverUI;
 
             // ---- place handles ----
             RebuildEdgeList();
@@ -968,7 +959,7 @@ namespace BDArmoryProcPanels
             float t = Mathf.Max(CurrentArmor() / 1000f, 0.0005f);
             MeshData md = new MeshData();
             List<Vector3[]> tris = new List<Vector3[]>();
-            float area = MeshGeometry.BuildShell(verts, faces, t, uvScale, md, tris, HitboxLimit); // one continuous plate, no gaps
+            float area = MeshGeometry.BuildShell(verts, faces, t, uvScale, md, tris, HitboxLimit, mergeAngles);
 
             shell = md;
             Mesh old = meshFilter.sharedMesh;
@@ -978,7 +969,7 @@ namespace BDArmoryProcPanels
             BuildWire();
 
             panelArea = area;
-            builtVerts = meshVerts; builtFaces = meshFaces; builtThick = CurrentArmor(); builtHitboxes = HitboxLimit;
+            builtVerts = meshVerts; builtFaces = meshFaces; builtThick = CurrentArmor(); builtHitboxes = HitboxLimit; builtMerge = mergeAngles;
             if (hp != null)
             {
                 hp.armorVolume = Mathf.Max(area, 0.0001f);

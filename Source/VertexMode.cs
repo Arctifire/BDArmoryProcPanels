@@ -125,6 +125,9 @@ namespace BDArmoryProcPanels
             else edited.Remove(p.EditedPart.persistentId);
         }
 
+        // Parts about to be loaded, which should show their handles.
+        public static void EditWhenLoaded(List<uint> partIds) { edited.UnionWith(partIds); }
+
         // The cursor is on a handle or an arrow, or dragging one: a click there isn't a click on a panel.
         public static void HandleHovered() { hoverFrame = Time.frameCount; }
 
@@ -207,7 +210,7 @@ namespace BDArmoryProcPanels
             KFSMCallback snapKey = InputUpdate("snapInputUpdate"), undoKeys = InputUpdate("UndoRedoInputUpdate"), searchKey = InputUpdate("partSearchUpdate");
 
             KFSMState s = new KFSMState("st_vertex");
-            s.OnEnter = delegate { ScreenMessages.PostScreenMessage("Vertex mode: click an armour panel to edit it\n1 vertices, 2 edges, 3 faces", modeMessage); StockKeys(false); };
+            s.OnEnter = delegate { ScreenMessages.PostScreenMessage("Vertex mode: click an armour panel to edit it\n1 vertices, 2 edges, 3 faces\nClick BDArmory's own panels to turn them into mesh armour", modeMessage); StockKeys(false); };
             s.OnUpdate = delegate { snapKey(); undoKeys(); searchKey(); };
             s.OnLeave = delegate { StockKeys(true); if (Editor.coordSpaceBtn != null) Editor.coordSpaceBtn.gameObject.SetActive(false); };
             fsm.AddState(s);
@@ -382,7 +385,7 @@ namespace BDArmoryProcPanels
             Vector2 mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
             if (Input.GetMouseButtonDown(0))
             {
-                bool overUI = EditorHandles.CursorOverWindow || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject());
+                bool overUI = EditorHandles.OverUI;
                 pressOk = CanEdit && !overUI && Time.frameCount - hoverFrame > 1;
                 pressPos = mouse;
             }
@@ -405,7 +408,8 @@ namespace BDArmoryProcPanels
                     int p = panels[i].PointAt(mouse, cam, ref pixels);
                     if (p >= 0) { point = p; on = panels[i]; }
                 }
-                if (on == null) return;
+                if (on == null) { PickBdaPanel(PartUnder(cam.ScreenPointToRay(Input.mousePosition), out hit), add); return; }
+                if (!add) PanelConverter.Clear();
                 EditClicked(on, true, add);
                 if (on.VertexEditing) on.SelectPoint(point, add);
                 return;
@@ -413,10 +417,10 @@ namespace BDArmoryProcPanels
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             IVertexEditable clicked = null;
             float nearest = float.MaxValue;
-            if (Physics.Raycast(ray, out hit, 5000f, 1 | 4 | 0x200000, QueryTriggerInteraction.Ignore))
+            Part under = PartUnder(ray, out hit);
+            if (under != null)
             {
-                Part p = hit.collider.GetComponentInParent<Part>();
-                for (int i = 0; i < panels.Count && clicked == null; i++) if (panels[i].EditedPart == p) clicked = panels[i];
+                for (int i = 0; i < panels.Count && clicked == null; i++) if (panels[i].EditedPart == under) clicked = panels[i];
                 nearest = hit.distance + 0.005f; // a face and its hitbox are in the same place, give or take rounding
             }
             // A mesh's hitboxes can be simpler than what's drawn, so go by what's drawn.
@@ -427,10 +431,24 @@ namespace BDArmoryProcPanels
                 int f = panels[i].FaceAt(ray, out d);
                 if (f >= 0 && (d < nearest || (face < 0 && panels[i] == clicked))) { nearest = d; face = f; clicked = panels[i]; }
             }
-            if (clicked == null) return;
+            if (clicked == null) { PickBdaPanel(under, add); return; }
 
+            if (!add) PanelConverter.Clear();
             EditClicked(clicked, !add || !clicked.VertexEditing || face >= 0, add);
             if (Kind == SelectKind.Face && clicked.VertexEditing) clicked.SelectFace(face, add);
+        }
+
+        static Part PartUnder(Ray ray, out RaycastHit hit)
+        {
+            return Physics.Raycast(ray, out hit, 5000f, 1 | 4 | 0x200000, QueryTriggerInteraction.Ignore) ? hit.collider.GetComponentInParent<Part>() : null;
+        }
+
+        // BDArmory's own panels can't be edited, only selected to be turned into mesh armour. A click on nothing lets go of them.
+        static void PickBdaPanel(Part p, bool add)
+        {
+            if (!PanelConverter.IsBdaPanel(p)) { if (!add) PanelConverter.Clear(); return; }
+            if (!add) for (int i = 0; i < panels.Count; i++) if (panels[i].VertexEditing) SetEditing(panels[i], false);
+            PanelConverter.Click(p, add);
         }
 
         static void EditClicked(IVertexEditable clicked, bool on, bool add)

@@ -293,13 +293,15 @@ namespace BDArmoryProcPanels
         // no gaps at folds or between faces. Side walls are added only on open (boundary) edges.
         // Sheets that only touch at a corner, or meet at a very sharp fold, get their own offsets there: one offset
         // can't suit both, and sharing it drags the plate away from its vertices.
+        // With mergeAngles off, only faces that carry straight on into each other are joined. Every other face is a plate of
+        // its own with square edges, as if it were a separate flat panel.
         // hulls receives the points of each convex collider. hitboxes is Hitboxes.Exact, Hitboxes.Flat or the most
         // hulls to make; the visible mesh is the same for all of them.
         public static float BuildShell(List<Vector3> verts, List<List<int>> faces, float thickness, float uvScale,
-            MeshData md, List<Vector3[]> hulls, int hitboxes = Hitboxes.Exact)
+            MeshData md, List<Vector3[]> hulls, int hitboxes = Hitboxes.Exact, bool mergeAngles = true)
         {
             // 0. vertices in the same place (snapped together but not merged) count as one
-            int[] same = md.same = Weld(verts);
+            int[] same = md.same = Weld(verts, WeldDistance);
 
             // 1. triangulate each face in its own plane; remember the face's UV frame
             HashSet<string> made = new HashSet<string>();
@@ -351,8 +353,8 @@ namespace BDArmoryProcPanels
                             if (d < best) { best = d; bi = i; bj = j; }
                         }
                     int t = left[bi], u = left[bj], te = EdgeIndex(tris[t], kv.Key), ue = EdgeIndex(tris[u], kv.Key);
-                    if (best <= MinFold) { next[t][te] = u; next[u][ue] = t; }
-                    else sharp.Add(new[] { t, te, u, ue });
+                    if (best <= (mergeAngles || faceOf[t] == faceOf[u] ? MinFold : FlatFold)) { next[t][te] = u; next[u][ue] = t; }
+                    else if (mergeAngles) sharp.Add(new[] { t, te, u, ue });
                     left.RemoveAt(bj); left.RemoveAt(bi);
                 }
             }
@@ -499,10 +501,11 @@ namespace BDArmoryProcPanels
         // The two sides of a fold are joined unless the angle between them is under 60 degrees (its cosine is this). Beyond
         // that a pointed corner would stick out more than the plate's thickness.
         const float MinFold = 0.501f;
-        const float WeldDistance = 1e-4f; // metres
+        const float FlatFold = -0.99996f; // within half a degree of flat
+        public const float WeldDistance = 1e-4f; // metres
 
         // For each vertex, the first one in the same place (itself if there's none).
-        static int[] Weld(List<Vector3> v)
+        static int[] Weld(List<Vector3> v, float distance)
         {
             int[] order = new int[v.Count], same = new int[v.Count];
             for (int i = 0; i < order.Length; i++) { order[i] = i; same[i] = i; }
@@ -510,8 +513,8 @@ namespace BDArmoryProcPanels
             for (int i = 0; i < order.Length; i++)
             {
                 if (same[order[i]] != order[i]) continue;
-                for (int j = i + 1; j < order.Length && v[order[j]].x - v[order[i]].x <= WeldDistance; j++)
-                    if (same[order[j]] == order[j] && (v[order[j]] - v[order[i]]).magnitude <= WeldDistance) same[order[j]] = order[i];
+                for (int j = i + 1; j < order.Length && v[order[j]].x - v[order[i]].x <= distance; j++)
+                    if (same[order[j]] == order[j] && (v[order[j]] - v[order[i]]).magnitude <= distance) same[order[j]] = order[i];
             }
             return same;
         }
@@ -666,6 +669,45 @@ namespace BDArmoryProcPanels
                 if (hulls.Count > limit) return false;
             }
             return true;
+        }
+
+        // The corners of a flat plate's middle plane, from all the points of its model, or null if it isn't flat across normal.
+        public static List<Vector3> FlatOutline(List<Vector3> points, Vector3 normal)
+        {
+            if (points.Count < 3) return null;
+            Vector3 n = normal.normalized;
+            Vector3 U = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized, V = Vector3.Cross(n, U);
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (Vector3 p in points) { float d = Vector3.Dot(p, n); lo = Mathf.Min(lo, d); hi = Mathf.Max(hi, d); }
+            HashSet<int> all = new HashSet<int>(), top = new HashSet<int>(), bottom = new HashSet<int>();
+            for (int i = 0; i < points.Count; i++)
+            {
+                float d = Vector3.Dot(points[i], n);
+                all.Add(i);
+                if (d >= hi - (hi - lo) * 0.05f) top.Add(i);
+                if (d <= lo + (hi - lo) * 0.05f) bottom.Add(i);
+            }
+            List<int> hull = Hull2D(all, points, Vector3.zero, U, V);
+            float area = Area(hull, points, U, V);
+            // on a curved or wedge-shaped plate, the top or the bottom is smaller than the whole
+            if (area < 1e-8f || Area(Hull2D(top, points, Vector3.zero, U, V), points, U, V) < area * 0.99f
+                || Area(Hull2D(bottom, points, Vector3.zero, U, V), points, U, V) < area * 0.99f) return null;
+
+            List<Vector3> c = new List<Vector3>();
+            foreach (int i in hull) c.Add(points[i] + n * ((lo + hi) * 0.5f - Vector3.Dot(points[i], n)));
+            float tiny = Mathf.Min(1e-3f, Mathf.Sqrt(area) * 1e-2f);
+            for (int i = 0; i < c.Count && c.Count > 3;) // points along a straight side, or doubled by rounding
+            {
+                Vector3 a = c[(i + c.Count - 1) % c.Count], b = c[(i + 1) % c.Count];
+                if (Vector3.Cross(c[i] - a, b - a).magnitude <= tiny * (b - a).magnitude) { c.RemoveAt(i); i = Mathf.Max(i - 1, 0); }
+                else i++;
+            }
+            return c;
+        }
+
+        static float Area(List<int> hull, List<Vector3> v, Vector3 U, Vector3 V)
+        {
+            return hull == null || hull.Count < 3 ? 0f : Mathf.Abs(PolyArea(hull, v, Vector3.zero, U, V));
         }
 
         static float TriArea(List<Vector3> v, int[] t) { return Vector3.Cross(v[t[1]] - v[t[0]], v[t[2]] - v[t[0]]).magnitude * 0.5f; }
@@ -903,6 +945,39 @@ namespace BDArmoryProcPanels
             }
             int[] map = DeleteVerts(verts, faces, others);
             return map[keep];
+        }
+
+        // Makes one vertex of every group in the same place, and drops what that leaves empty or doubled. Returns how many
+        // vertices went.
+        public static int MergeSamePlace(List<Vector3> verts, List<List<int>> faces, float distance = WeldDistance)
+        {
+            int[] same = Weld(verts, distance);
+            HashSet<int> extra = new HashSet<int>();
+            for (int i = 0; i < same.Length; i++) if (same[i] != i) extra.Add(i);
+            if (extra.Count == 0) return 0;
+
+            List<List<int>> old = new List<List<int>>(faces);
+            faces.Clear();
+            HashSet<string> made = new HashSet<string>();
+            for (int pass = 0; pass < 2; pass++) // faces first: an edge that's now part of one isn't needed
+                for (int f = 0; f < old.Count; f++)
+                {
+                    if (old[f].Count > 2 != (pass == 0)) continue;
+                    List<int> nf = new List<int>();
+                    for (int j = 0; j < old[f].Count; j++)
+                    {
+                        int k = same[old[f][j]];
+                        if (nf.Count == 0 || nf[nf.Count - 1] != k) nf.Add(k);
+                    }
+                    while (nf.Count > 1 && nf[0] == nf[nf.Count - 1]) nf.RemoveAt(nf.Count - 1);
+                    List<int> key = new List<int>(new HashSet<int>(nf));
+                    if (key.Count < Math.Min(3, old[f].Count)) continue;
+                    if (pass == 1 && HasEdge(faces, nf[0], nf[1])) continue;
+                    key.Sort();
+                    if (made.Add(string.Join(" ", key))) faces.Add(nf);
+                }
+            DeleteVerts(verts, faces, extra);
+            return extra.Count;
         }
 
         // ---------- symmetry ----------

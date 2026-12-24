@@ -44,7 +44,16 @@ namespace UnityEngine
         public static Vector3 Cross(Vector3 a, Vector3 b) { return new Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
         public override string ToString() { return "(" + x + "," + y + "," + z + ")"; }
     }
-    public struct Quaternion { public static Quaternion FromToRotation(Vector3 a, Vector3 b) { return new Quaternion(); } public static Quaternion identity { get { return new Quaternion(); } } public static Vector3 operator *(Quaternion q, Vector3 v) { return v; } }
+    public struct Quaternion
+    {
+        public float x, y, z, w; // all zero behaves as no rotation
+        public Quaternion(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        public static Quaternion FromToRotation(Vector3 a, Vector3 b) { return new Quaternion(); }
+        public static Quaternion identity { get { return new Quaternion(0, 0, 0, 1); } }
+        public static Quaternion Inverse(Quaternion q) { float m = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w; return new Quaternion(-q.x / m, -q.y / m, -q.z / m, q.w / m); }
+        public static Vector3 operator *(Quaternion q, Vector3 v) { Vector3 u = new Vector3(q.x, q.y, q.z), t = Vector3.Cross(u, v) * 2f; return v + t * q.w + Vector3.Cross(u, t); }
+        public static Quaternion operator *(Quaternion a, Quaternion b) { return new Quaternion(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z, a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z); }
+    }
     public struct Color { public float r,g,b; public Color(float r,float g,float b){this.r=r;this.g=g;this.b=b;} public static Color yellow { get { return new Color(); } } }
     public enum KeyCode { LeftShift, RightShift, Escape, LeftAlt, RightAlt, LeftControl, RightControl }
     public static class Input { public static Vector3 mousePosition; public static bool GetMouseButtonDown(int b){return false;} public static bool GetMouseButton(int b){return false;} public static bool GetKey(KeyCode k){return false;} public static bool GetKeyDown(KeyCode k){return false;} }
@@ -150,7 +159,29 @@ public static class MonoUtilities { public static void RefreshContextWindows(Par
 [Flags] public enum ControlTypes : ulong { EDITOR_PAD_PICK_PLACE = 1, EDITOR_PAD_PICK_COPY = 2 }
 public static class InputLockManager { public static ControlTypes SetControlLock(ControlTypes c, string id){return c;} public static void RemoveControlLock(string id){} }
 public class BaseFieldList { public BaseField this[string n] { get { return new BaseField(); } } }
-public class ConfigNode { }
+public class ConfigNode
+{
+    public class Value { public string name, value; }
+    public string name; public List<Value> values = new List<Value>(); public List<ConfigNode> nodes = new List<ConfigNode>();
+    public ConfigNode(string n) { name = n; }
+    public void AddValue(string n, string v) { values.Add(new Value { name = n, value = v }); }
+    public string GetValue(string n) { Value v = values.Find(x => x.name == n); return v != null ? v.value : null; }
+    public string[] GetValues(string n) { return values.FindAll(x => x.name == n).ConvertAll(x => x.value).ToArray(); }
+    public bool SetValue(string n, string v) { Value o = values.Find(x => x.name == n); if (o != null) o.value = v; return o != null; }
+    public void RemoveValues(string n) { values.RemoveAll(x => x.name == n); }
+    public ConfigNode[] GetNodes(string n) { return nodes.FindAll(x => x.name == n).ToArray(); }
+    public void RemoveNodes(string n) { nodes.RemoveAll(x => x.name == n); }
+    public ConfigNode AddNode(ConfigNode n) { nodes.Add(n); return n; }
+}
+public static class KSPUtil
+{
+    static float F(string s) { return float.Parse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture); }
+    static string S(float f) { return f.ToString("G9", System.Globalization.CultureInfo.InvariantCulture); }
+    public static UnityEngine.Vector3 ParseVector3(string s) { string[] t = s.Split(','); return new UnityEngine.Vector3(F(t[0]), F(t[1]), F(t[2])); }
+    public static UnityEngine.Quaternion ParseQuaternion(string s) { string[] t = s.Split(','); return new UnityEngine.Quaternion(F(t[0]), F(t[1]), F(t[2]), F(t[3])); }
+    public static string WriteVector(UnityEngine.Vector3 v) { return S(v.x) + "," + S(v.y) + "," + S(v.z); }
+    public static string WriteQuaternion(UnityEngine.Quaternion q) { return S(q.x) + "," + S(q.y) + "," + S(q.z) + "," + S(q.w); }
+}
 public class PartVariant { }
 public class ShipConstruct { public List<Part> parts = new List<Part>(); }
 public class AttachNode
@@ -223,3 +254,4 @@ namespace BDArmoryProcPanels
         public int Pick(UnityEngine.Vector2 m, UnityEngine.Camera c, float px) { return None; } public void Colour(int hot, bool drag) { }
     }
 }
+namespace BDArmoryProcPanels { public static class PanelConverter { public static bool CursorOver { get { return false; } } } }

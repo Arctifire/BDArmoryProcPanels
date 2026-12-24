@@ -43,6 +43,22 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
   You can then click any vertex or edge on any of them, whatever is in front of it. Faces can't be clicked. While they're solid, vertices and edges behind
   any of these panels are hidden and can't be clicked. You can change the key in `Settings.cfg`.
 
+## Turning BDArmory's panels into mesh armour
+Works on BDArmory's own armour panels: the adjustable, right triangle and oblique triangle ones, and the old fixed-size ones.
+1. In Vertex mode, click a BDArmory panel. It lights up orange and a window opens.
+2. **Shift-click** more panels to add them, or selected ones to take them out. **Select all on craft** takes every one.
+   Symmetry counterparts always come along.
+3. Press **Join into one mesh panel**, or **Turn each into its own mesh panel**.
+
+* Nothing moves: every corner stays where it was, and other parts stay attached. What was on a panel's attachment node is
+  surface attached to the mesh instead, because mesh armour has no nodes.
+* Thickness, material and paint are kept. One mesh has one thickness and material, so panels that differ are joined into
+  one mesh per combination. A joined mesh takes the paint of the panel closest to the craft's root part.
+* When joining, corners within 1 mm of each other become one vertex. The joined mesh has no symmetry counterpart. Panels
+  turned into a mesh each keep their symmetry.
+* A joined mesh can have up to 1024 vertices and reach 32 m from its middle. If it would be bigger, nothing is changed.
+* **Ctrl+Z** brings the BDArmory panels back.
+
 ## Editing the flat panels
 Click the panel in Vertex mode:
 * Every corner has a handle (yellow) while selecting vertices (**1**), and every edge has one at its midpoint (cyan)
@@ -107,9 +123,11 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
     * While selecting vertices (**1**), the vertices and everything on them.
     * While selecting edges (**2**), the edges and the faces on them. The vertices and other edges stay.
     * While selecting faces (**3**), only the faces. Their vertices and edges stay.
-  * The menu's **Delete vertices**, **Delete line** and **Delete face** do the same whatever you're selecting.
-  The other keys have buttons in the menu too, plus **Select all** and **Select none**.
-* The faces become one continuous plate of the BDArmory armour thickness, like Blender's Solidify
+* **Merge vertices in the same place** in the menu goes over the whole mesh and makes one vertex of every group that shares
+  a position (within 0.1 mm). It doesn't matter what's selected.
+* **Merge angles** in the menu is on by default. With it off, faces that meet at an angle don't share mitred corners: each
+  is a plate of its own with square edges, like a separate flat panel. Faces that carry straight on are still one plate.
+* With **Merge angles** on, the faces become one continuous plate of the BDArmory armour thickness, like Blender's Solidify
   with even thickness. Every vertex is pushed out along the average of the faces around it, so folds
   and joins between faces have no gaps. The plate stays the full thickness where faces meet at an
   angle, and side walls only go on open edges. Faces that only share a corner each keep their own thickness there, and
@@ -124,7 +142,7 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
   same shape. With mirror symmetry each vertex is reflected across the mirror plane, so the other side
   is a true mirror image. You can edit either side.
 * Limits: up to 1024 vertices, within ±32 m of the part's origin. Both are set in `MeshArmor.cfg`.
-* If another mod (EditorExtensions, say) also uses N, F, E or M, use the menu buttons instead.
+* If another mod (EditorExtensions, say) also uses N, F, E or M, both act on the key.
 
 ## Mesh armour hitboxes
 **Hitbox** in a mesh panel's right-click menu sets what shots hit. The panel looks the same with all of them.
@@ -135,12 +153,10 @@ Armour you model yourself, like edit mode in Blender, all in one part. Click it 
   rigidbody or joint, its mass is carried by the part it's on, and it doesn't float. A craft's root part always gets
   physics. BDArmory ignores the target's own speed when a bullet hits a physicsless part.
 
-**Use this hitbox on all mesh panels** copies the choice to every mesh panel on the craft.
-
 ## Draggers
 Handles and wireframes are drawn on top of other parts, so the craft never covers them. The ones behind this mod's
-armour panels only show in wireframe (**T**). The arrows are drawn the way the editor's Move tool draws them. **Hide all draggers** in any panel's menu, or **Ctrl+H**, hides every one of them on the craft at once,
-and pressing it again (**Show all draggers**) brings them back. The sliders keep working while
+armour panels only show in wireframe (**T**). The arrows are drawn the way the editor's Move tool draws them. **Ctrl+H**, or **Hide all draggers** in a freeform or N-gon panel's menu, hides every one of them on the craft at once,
+and pressing it again brings them back. The sliders keep working while
 they're hidden. You can change the hotkey in `Settings.cfg`.
 
 ## Paints (TURD / TexturesUnlimited)

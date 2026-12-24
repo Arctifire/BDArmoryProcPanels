@@ -1037,7 +1037,7 @@ namespace BDArmoryProcPanels
             }
             else if (gizmo != null) gizmo.Hide();
 
-            bool overUI = EditorHandles.CursorOverWindow || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject());
+            bool overUI = EditorHandles.OverUI;
             bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
             if (dragHandle < 0)
