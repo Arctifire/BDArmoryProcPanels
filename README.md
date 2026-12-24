@@ -48,7 +48,7 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
 Joins armour panels into one mesh panel. Its button is next to Vertex, and its key is the one after Vertex's: **6**, or **7**
 with Stapler. It takes mesh, freeform and N-gon panels and BDArmory's own (adjustable, triangle and old fixed-size ones),
 in any mix.
-1. **Click** every panel you want. They light up orange. Click one again to take it out. **Select all on craft** takes every one.
+1. **Click** every panel you want. They light up orange, and stay orange while they're selected. Click one again to take it out. **Select all on craft** takes every one.
 2. Press **Weld** in the window.
 
 * **Clicks include symmetry counterparts** is on at first, so both sides of a symmetry pair are selected. Turn it off to

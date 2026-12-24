@@ -63,15 +63,33 @@ namespace BDArmoryProcPanels
             if (p == null || on == selected.Contains(p)) return;
             if (!on) { selected.Remove(p); p.SetHighlightDefault(); return; }
             selected.Add(p);
+            p.SetHighlight(false, true); // the cursor is on it, so KSP has lit it up green, along with every part attached to it
             if (p.FindModuleImplementing<IVertexEditable>() != null)
             {
                 // these make their own model, after KSP has listed what to highlight
                 p.HighlightRenderer = new List<Renderer>(p.transform.Find("model").GetComponentsInChildren<MeshRenderer>(false));
                 p.RefreshHighlighter();
             }
-            p.SetHighlightColor(Highlight);
-            p.SetHighlightType(Part.HighlightType.AlwaysOn);
+            Light(p);
+        }
+
+        static void Light(Part p)
+        {
+            p.highlightColor = Highlight;
+            p.highlightType = Part.HighlightType.AlwaysOn;
             p.SetHighlight(true, false);
+            p.highlighter.ConstantOnImmediate(Highlight); // no fading in again
+        }
+
+        // When the cursor leaves a part, KSP switches off the highlight of everything attached to it, selected panels too.
+        void LateUpdate()
+        {
+            if (!OnCraft) return;
+            for (int i = 0; i < selected.Count; i++)
+            {
+                Part p = selected[i];
+                if (p != null && (!p.HighlightActive || p.highlightColor != Highlight || p.highlightType != Part.HighlightType.AlwaysOn)) Light(p);
+            }
         }
 
         void Clear()
