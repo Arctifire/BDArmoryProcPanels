@@ -833,7 +833,7 @@ namespace BDArmoryProcPanels
             Collider[] cols = model.GetComponentsInChildren<Collider>(true);
             for (int i = 0; i < cols.Length; i++)
             {
-                if (IsOurs(cols[i].gameObject)) continue;
+                if (IsOurs(cols[i].gameObject) || cols[i].gameObject == part.surfaceAttachGO) continue; // KSP's Move tool needs that one
                 cols[i].enabled = false;
             }
 

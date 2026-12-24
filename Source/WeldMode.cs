@@ -23,7 +23,8 @@ namespace BDArmoryProcPanels
         static bool open;
         static Rect rect = new Rect(300, 80, 320, 10);
         static bool counterparts = true; // clicks take symmetry counterparts along. Kept until KSP closes.
-        int kinds;                       // how many meshes joining them makes
+        static bool sides = true;        // two meshes for mirrored panels, one per side. Kept until KSP closes.
+        int kinds;                       // how many armour thicknesses and materials
         int others;                      // how many aren't mesh panels yet
         Action pending;                  // a button's work, done in Update
 
@@ -50,6 +51,7 @@ namespace BDArmoryProcPanels
         {
             if (p == null) return;
             if (!CanWeld(p)) { ScreenMessages.PostScreenMessage(p.partInfo.title + " isn't an armour panel", modeMessage); return; }
+            if (!Editor.ship.Contains(p)) { ScreenMessages.PostScreenMessage("Attach it to the craft first", modeMessage); return; }
             bool on = !selected.Contains(p);
             Mark(p, on);
             if (counterparts) for (int i = 0; i < p.symmetryCounterparts.Count; i++) Mark(p.symmetryCounterparts[i], on);
@@ -187,7 +189,7 @@ namespace BDArmoryProcPanels
                     panels.Add(s);
                 }
                 ConfigNode craft = editor.ship.SaveShip();
-                ConvertResult done = CraftConvert.Convert(craft, panels, join, name => mesh.partPrefab.Modules.Contains(name), settings.maxVerts, settings.maxSize);
+                ConvertResult done = CraftConvert.Convert(craft, panels, join, sides, name => mesh.partPrefab.Modules.Contains(name), settings.maxVerts, settings.maxSize);
 
                 editor.SetBackup(); // so undo returns to exactly this craft
                 int now = (int)level.GetValue(editor);
@@ -196,7 +198,8 @@ namespace BDArmoryProcPanels
                 Clear();
                 try { restore.Invoke(editor, new object[] { 1 }); }
                 catch (TargetInvocationException e) { throw e.InnerException ?? e; }
-                Message((join ? "welded " : "turned ") + done.panels + (done.panels == 1 ? " panel" : " panels") + " into " + done.meshes + (done.meshes == 1 ? " mesh panel" : " mesh panels"));
+                Message((join ? "welded " : "turned ") + done.panels + (done.panels == 1 ? " panel" : " panels") + " into " + done.meshes + (done.meshes == 1 ? " mesh panel" : " mesh panels")
+                    + (done.unlinked > 0 ? "\nThe two sides couldn't be linked with symmetry" + (done.pairs > 0 ? " for " + done.unlinked + " of " + (done.pairs + done.unlinked) + " pairs" : "") + ", so they move separately" : ""));
             }
             catch (ConvertException e) { Message("not converted: " + e.Message); }
             catch (Exception e)
@@ -248,10 +251,11 @@ namespace BDArmoryProcPanels
             int n = selected.Count;
             GUILayout.Label(n == 0 ? "Click armour panels to select them." : n + (n == 1 ? " panel selected." : " panels selected.") + " Click one again to take it out.");
             counterparts = GUILayout.Toggle(counterparts, "Clicks include symmetry counterparts");
+            sides = GUILayout.Toggle(sides, "Mirrored panels: one mesh per side");
             GUI.enabled = n > 1;
-            if (GUILayout.Button(kinds > 1 ? "Weld into " + kinds + " mesh panels" : "Weld into one mesh panel")) pending = () => Convert(true);
+            if (GUILayout.Button(n > 1 ? "Weld " + n + " panels" : "Weld")) pending = () => Convert(true);
             GUI.enabled = true;
-            if (kinds > 1) GUILayout.Label("One for each armour thickness and material. Make those the same first to get one mesh.");
+            if (kinds > 1) GUILayout.Label("These have " + kinds + " different armour thicknesses or materials, and each is welded separately.");
             if (others > 0 && GUILayout.Button(others == 1 ? "Turn 1 into a mesh panel, not joined" : "Turn " + others + " into mesh panels, not joined")) pending = () => Convert(false);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Select all on craft")) pending = SelectAll;

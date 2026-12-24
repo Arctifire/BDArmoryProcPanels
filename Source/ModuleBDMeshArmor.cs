@@ -38,6 +38,10 @@ namespace BDArmoryProcPanels
         [KSPField(isPersistant = true)] public string meshVerts = "-0.5,0,-0.5;0.5,0,-0.5;0.5,0,0.5;-0.5,0,0.5";
         [KSPField(isPersistant = true)] public string meshFaces = "0 1 2 3";
 
+        // KSP mirrors parts across the root part. When the panels this was welded from mirrored across another plane, a
+        // counterpart's mesh is this far (its own axes) from the exact mirror image.
+        [KSPField(isPersistant = true)] public Vector3 mirrorShift = Vector3.zero;
+
         // ---------- PAW ----------
         [KSPField(guiActiveEditor = true, guiName = "Edit mesh"),
             UI_Toggle(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.None, disabledText = "Off", enabledText = "On")]
@@ -217,7 +221,12 @@ namespace BDArmoryProcPanels
             LoadShape();
             committedVerts = meshVerts; committedFaces = meshFaces;
             Rebuild();
-            if (HighLogic.LoadedSceneIsEditor) ApplyPhysics();
+            if (HighLogic.LoadedSceneIsEditor)
+            {
+                ApplyPhysics();
+                part.symmetryCounterparts.RemoveAll(p => p == part); // 0.1.6 saved welded meshes as their own counterpart
+                FreeMoveTool();
+            }
             UpdateFieldVisibility();
             if (HighLogic.LoadedSceneIsEditor)
             {
@@ -273,6 +282,17 @@ namespace BDArmoryProcPanels
             // in flight KSP works this one out itself when the part starts
             if (HighLogic.LoadedSceneIsEditor)
                 part.physicalSignificance = part.previousPhysicalSignificance = none ? Part.PhysicalSignificance.NONE : Part.PhysicalSignificance.FULL;
+        }
+
+        // The Move tool pulls a part back when its hitboxes are too far from its parent's, measured from its origin. A welded
+        // mesh can be anywhere around its parent, and got pulled about. While it measures, KSP switches on a small sphere at
+        // the attachment point: one that reaches everything means there's never a gap.
+        void FreeMoveTool()
+        {
+            SphereCollider reach = part.surfaceAttachGO != null ? part.surfaceAttachGO.GetComponent<SphereCollider>() : null;
+            if (reach == null) return;
+            reach.enabled = true;
+            reach.radius = 1000f;
         }
 
         float CurrentArmor() { return hp != null && hp.Armor > 0 ? hp.Armor : defaultArmor; }
@@ -338,7 +358,8 @@ namespace BDArmoryProcPanels
         {
             if (part.symMethod != SymmetryMethod.Mirror) return verts;
             Transform a = ModelRoot(), b = other.ModelRoot();
-            return MeshGeometry.MirrorVerts(verts, a.TransformPoint, b.InverseTransformPoint, part.transform.position, other.part.transform.position);
+            return MeshGeometry.MirrorVerts(verts, a.TransformPoint, b.InverseTransformPoint, part.transform.position, other.part.transform.position)
+                .ConvertAll(v => v + mirrorShift);
         }
 
         void Message(string s) { ScreenMessages.PostScreenMessage("Mesh armour: " + s, 3f, ScreenMessageStyle.UPPER_CENTER); }
@@ -513,6 +534,7 @@ namespace BDArmoryProcPanels
             if (part.symmetryCounterparts.Count != lastSymCount)
             {
                 lastSymCount = part.symmetryCounterparts.Count;
+                if (EditorLogic.SelectedPart == part) mirrorShift = Vector3.zero; // being placed again, so KSP makes exact mirror images
                 if (lastSymCount > 0 && EditorLogic.SelectedPart == part) PushToCounterparts();
             }
 
@@ -1143,7 +1165,7 @@ namespace BDArmoryProcPanels
             }
             Collider[] cols = model.GetComponentsInChildren<Collider>(true);
             for (int i = 0; i < cols.Length; i++)
-                if (!cols[i].gameObject.name.StartsWith(CloneCleanup.Prefix, StringComparison.Ordinal)) cols[i].enabled = false;
+                if (!cols[i].gameObject.name.StartsWith(CloneCleanup.Prefix, StringComparison.Ordinal) && cols[i].gameObject != part.surfaceAttachGO) cols[i].enabled = false;
             if (meshObject == null)
             {
                 meshObject = new GameObject(MeshObjectName);

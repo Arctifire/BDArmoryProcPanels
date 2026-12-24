@@ -192,6 +192,7 @@ public class AttachNode
 public struct Vector3Wrapper { }
 public class Part : UnityEngine.MonoBehaviour
 {
+    public UnityEngine.GameObject surfaceAttachGO;
     public float breakingForce, breakingTorque; public UnityEngine.Collider collider; public Part parent;
     public List<Part> symmetryCounterparts = new List<Part>();
     public DragCubeList DragCubes = new DragCubeList();

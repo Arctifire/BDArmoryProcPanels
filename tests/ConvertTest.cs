@@ -15,19 +15,19 @@ static class ConvertTest {
  static List<ArmorShape> Panels(ConfigNode craft){ var r=new List<ArmorShape>(); foreach(var p in craft.GetNodes("PART")){ var a=Module(p,"BDAdjustableArmor"); if(a==null) continue; var h=Module(p,"HitpointTracker"); string id=p.GetValue("part"); float t=F(h,"Armor")/1000f; var c=MeshGeometry.FlatOutline(Points(id,a,t),new Vector3(0,1,0)); int want=id.StartsWith("BD.PanelArmor_")?4:3; if(c==null||c.Count!=want) Check(false,"outline of "+id); else r.Add(new ArmorShape{id=id,kind=h.GetValue("Armor")+" "+h.GetValue("ArmorTypeNum"),verts=c,faces=OneFace(c.Count)}); } return r; }
  static Vector3 P(ConfigNode n){ return KSPUtil.ParseVector3(n.GetValue("pos")); } static Quaternion R(ConfigNode n){ return KSPUtil.ParseQuaternion(n.GetValue("rot")); }
  static bool Mentions(ConfigNode n,HashSet<string> ids){ foreach(var v in n.values) foreach(var id in ids) if(v.value.Contains(id)) return true; foreach(var c in n.nodes) if(Mentions(c,ids)) return true; return false; }
- static void Whole(string what,Func<ConfigNode> load,bool join){
+ static void Whole(string what,Func<ConfigNode> load,bool join,bool sides=false){
   var before=load(); var craft=load(); var panels=Panels(craft); int n0=craft.GetNodes("PART").Length;
   var want=new List<Vector3>(); var at=new Dictionary<string,ConfigNode>(); foreach(var p in before.GetNodes("PART")) at[p.GetValue("part")]=p; foreach(var f in panels) foreach(var c in f.verts) want.Add(P(at[f.id])+R(at[f.id])*c);
   var kinds=new HashSet<string>(); foreach(var f in panels) kinds.Add(f.kind);
-  var res=CraftConvert.Convert(craft,panels,join,m=>m=="HitpointTracker"||m=="ModulePartVariants",100000,1000f);
-  what+=join?" joined: ":" each: "; var parts=craft.GetNodes("PART"); int meshes=0; var ids=new Dictionary<string,ConfigNode>(); foreach(var p in parts) ids[p.GetValue("part")]=p;
-  Check(res.panels==panels.Count&&res.meshes==(join?kinds.Count:panels.Count)&&parts.Length==n0-panels.Count+res.meshes,what+panels.Count+" panels into "+res.meshes+" meshes, "+parts.Length+" parts");
+  var res=CraftConvert.Convert(craft,panels,join,sides,m=>m=="HitpointTracker"||m=="ModulePartVariants",100000,1000f);
+  what+=sides?" two sides: ":join?" joined: ":" each: "; var parts=craft.GetNodes("PART"); int meshes=0; var ids=new Dictionary<string,ConfigNode>(); foreach(var p in parts) ids[p.GetValue("part")]=p;
+  Check(res.panels==panels.Count&&(sides?res.meshes>=kinds.Count&&res.meshes<=3*kinds.Count:res.meshes==(join?kinds.Count:panels.Count))&&parts.Length==n0-panels.Count+res.meshes,what+panels.Count+" panels into "+res.meshes+" meshes, "+parts.Length+" parts");
   var old=new HashSet<string>(); foreach(var f in panels) old.Add(f.id); bool left=false; foreach(var p in parts) left|=Mentions(p,old); Check(!left,what+"nothing mentions the old panels");
   // a tree from the first part, parents before children
   var parent=new Dictionary<string,string>(); bool tree=true; var seen=new HashSet<string>(); foreach(var p in parts){ string id=p.GetValue("part"); if(join&&seen.Count>0&&!parent.ContainsKey(id)) tree=false; seen.Add(id); foreach(var l in p.GetValues("link")){ if(!ids.ContainsKey(l)||parent.ContainsKey(l)||(join&&seen.Contains(l))) tree=false; parent[l]=id; } }
   Check(tree&&parent.Count==parts.Length-1&&parts[0].GetValue("pos")!=null,what+"one tree"+(join?", parents first":""));
   bool sym=true,place=true,attach=true,mods=true; var got=new List<Vector3>();
-  foreach(var p in parts){ string id=p.GetValue("part"), par; foreach(var s in p.GetValues("sym")) if(!ids.ContainsKey(s)||Array.IndexOf(ids[s].GetValues("sym"),id)<0) sym=false;
+  foreach(var p in parts){ string id=p.GetValue("part"), par; foreach(var s in p.GetValues("sym")) if(s==id||!ids.ContainsKey(s)||Array.IndexOf(ids[s].GetValues("sym"),id)<0) sym=false;
    bool mesh=id.StartsWith("BDPP.MeshArmor_");
    if(parent.TryGetValue(id,out par)){ var q=ids[par]; bool touched=mesh||par.StartsWith("BDPP.MeshArmor_"); if(touched){ if(p.GetValue("attm")!="1"||!p.GetValue("srfN").StartsWith("srfAttach,"+par+",")||p.GetValue("srfN").Split(',').Length!=6) attach=false; }
     if(touched&&join){ var rel=KSPUtil.ParseVector3(p.GetValue("attPos0"))+KSPUtil.ParseVector3(p.GetValue("attPos")); if((P(q)+R(q)*rel-P(p)).magnitude>0.02f) { place=false; } } }
@@ -39,8 +39,14 @@ static class ConvertTest {
    string dump=Environment.GetEnvironmentVariable("DUMP"); if(join&&dump!=null&&v.Count>50) foreach(bool merge in new[]{true,false}){ var md=new MeshData(); MeshGeometry.BuildShell(v,fs,0.05f,1,md,null,Hitboxes.Exact,merge); using(var o=new StreamWriter(dump+"_"+v.Count+"_"+merge+".obj")){ foreach(var x in md.v) o.WriteLine(string.Format(CI,"v {0} {1} {2}",x.x,x.y,x.z)); for(int k=0;k<md.t.Count;k+=3) o.WriteLine("f "+(md.t[k]+1)+" "+(md.t[k+1]+1)+" "+(md.t[k+2]+1)); } }
    if(join) Console.WriteLine("     "+v.Count+" vertices, "+fs.Count+" faces");
   }
+  if(join){ bool onRoot=true; string rootId=parts[0].GetValue("part"); foreach(var p in parts){ string id=p.GetValue("part"); if(id.StartsWith("BDPP.MeshArmor_")&&id!=rootId&&parent[id]!=rootId) onRoot=false; } Check(onRoot,what+"every mesh is on the root"); }
+  if(join){ int linked=0; float off=0,edit=0; var rp=P(parts[0]); var rr=R(parts[0])*new Vector3(1,0,0); foreach(var p in parts) if(p.GetValue("part").StartsWith("BDPP.MeshArmor_")) foreach(var s in p.GetValues("sym")){ linked++; var q=ids[s]; off=Math.Max(off,(P(p)-rr*(2*Vector3.Dot(P(p)-rp,rr))-P(q)).magnitude); if(p.GetValue("symMethod")!="Mirror"||(R(p)*new Vector3(0,1,0)-R(q)*new Vector3(0,1,0)).magnitude>1e-3) off=9;
+     var mp=Module(p,"ModuleBDMeshArmor"); var mq=Module(q,"ModuleBDMeshArmor"); var shift=mp.GetValue("mirrorShift")!=null?KSPUtil.ParseVector3(mp.GetValue("mirrorShift")):new Vector3(0,0,0); var back=Quaternion.Inverse(R(q));
+     var made=MeshGeometry.MirrorVerts(MeshGeometry.ParseVerts(mp.GetValue("meshVerts")),x=>P(p)+R(p)*x,x=>back*(x-P(q)),P(p),P(q)); var has=MeshGeometry.ParseVerts(mq.GetValue("meshVerts")); if(made.Count!=has.Count||mp.GetValue("meshFaces")!=mq.GetValue("meshFaces")) edit=9; else for(int k=0;k<has.Count;k++) edit=Math.Max(edit,(made[k]+shift-has[k]).magnitude); }
+   if(sides){ int stray=0,mid=0; foreach(var p in parts) if(p.GetValue("part").StartsWith("BDPP.MeshArmor_")&&p.GetValues("sym").Length==0){ var mm=Module(p,"ModuleBDMeshArmor"); var vv=MeshGeometry.ParseVerts(mm.GetValue("meshVerts")).ConvertAll(x=>Vector3.Dot(P(p)+R(p)*x-rp,rr)); foreach(var f in MeshGeometry.ParseFaces(mm.GetValue("meshFaces"),vv.Count)){ mid++; if(f.TrueForAll(k=>vv[k]>0.02f)||f.TrueForAll(k=>vv[k]<-0.02f)) stray++; } } Console.WriteLine("     middle: "+mid+" panels, "+stray+" of them to one side"); }
+   Check(linked==2*res.pairs,what+res.meshes+" meshes, "+res.pairs+" mirrored pairs, "+res.unlinked+" not linked"); Check(off<1e-3,what+"moving one side leaves the other where it is, off by "+off); Check(edit<1e-3,what+"editing one side gives the other's shape, off by "+edit); }
   Check(sym,what+"symmetry links go both ways"); Check(attach,what+"mesh parts and what's on them are surface attached"); Check(place,what+"parts stay where they were"); Check(mods&&meshes==res.meshes,what+"armour settings kept, meshes build");
-  float worst=0; foreach(var w in want){ float b=1e9f; foreach(var g in got) b=Math.Min(b,(g-w).magnitude); worst=Math.Max(worst,b); } Check(worst<0.0015f,what+"corners stay in place, off by "+(worst*1000).ToString("0.000",CI)+" mm at most");
+  float worst=0; foreach(var w in want){ float b=1e9f; foreach(var g in got) b=Math.Min(b,(g-w).magnitude); worst=Math.Max(worst,b); } Check(worst<(sides?0.006f:0.0015f),what+"corners stay in place, off by "+(worst*1000).ToString("0.000",CI)+" mm at most");
  }
  static string Part(string id,string pos,string rot,string attm,string links,string extra,string modules){ string l=""; foreach(var x in links.Split(' ')) if(x!="") l+="link = "+x+"\n"; return "PART\n{\npart = "+id+"\npersistentId = "+id.Substring(id.LastIndexOf('_')+1)+"\npos = "+pos+"\nattPos = 0,0,0\nattPos0 = 0,0,0\nrot = "+rot+"\nattRot = 0,0,0,1\nattRot0 = 0,0,0,1\nmir = 1,1,1\nattm = "+attm+"\n"+l+extra+modules+"}\n"; }
  static string Panel(float w,float l,float mm){ return "MODULE\n{\nname = HitpointTracker\nArmor = "+mm.ToString(CI)+"\nArmorTypeNum = 2\n}\nMODULE\n{\nname = BDAdjustableArmor\nWidth = "+w.ToString(CI)+"\nLength = "+l.ToString(CI)+"\nscaleneWidth = 1\nscaleneTri = False\n}\nMODULE\n{\nname = ModuleMirrorPlacement\n}\nMODULE\n{\nname = ModulePartVariants\nselectedVariant = Light Gray\n}\n"; }
@@ -70,8 +76,8 @@ static class ConvertTest {
    +Part("BD.PanelArmorIsoTri_7","-1,6,2",turned,"1","","srfN = srfAttach,tank_4,col,0|0|0.5,0|0|-1,0|0|0.5\n",Panel(1,2,50)).Replace("attPos0 = 0,0,0","attPos0 = -1,0,0")
    +Part("strut_5","0,5,1","0,0,0,1","1","","srfN = srfAttach,BD.PanelArmor_2,,0|0|0.5,0|0|-1,0|0|0.5\n","MODULE\n{\nname = CompoundPart\ntgt = BD.PanelArmorTri_6\n}\n");
   Func<ConfigNode> small=()=>Load(made.Split('\n')); Whole("small craft",small,true); Whole("small craft",small,false);
-  var j=small(); CraftConvert.Convert(j,Panels(j),true,m=>true,1024,32); foreach(var p in j.GetNodes("PART")){ string id=p.GetValue("part"); if(id=="pod_1") Check(p.GetValue("attN").StartsWith("top,Null_0_0|1|0_"),"the root's node is free again"); if(id=="tank_4") Check(p.GetValue("srfN").StartsWith("srfAttach,BDPP.MeshArmor_2,")&&p.GetValue("attN").StartsWith("bottom,Null_0_"),"tank is on the joined mesh"); if(id=="strut_5") Check(p.GetNodes("MODULE")[0].GetValue("tgt")=="BDPP.MeshArmor_2","strut points at the joined mesh"); }
-  foreach(bool verts in new[]{true,false}) try { var s=small(); CraftConvert.Convert(s,Panels(s),true,m=>true,verts?5:1024,verts?32:1); Check(false,"too big is refused"); } catch(ConvertException e){ Check(true,"refused: "+e.Message); }
+  var j=small(); CraftConvert.Convert(j,Panels(j),true,false,m=>true,1024,32); foreach(var p in j.GetNodes("PART")){ string id=p.GetValue("part"); if(id=="pod_1") Check(p.GetValue("attN").StartsWith("top,Null_0_0|1|0_"),"the root's node is free again"); if(id=="tank_4") Check(p.GetValue("srfN").StartsWith("srfAttach,BDPP.MeshArmor_2,")&&p.GetValue("attN").StartsWith("bottom,Null_0_"),"tank is on the joined mesh"); if(id=="strut_5") Check(p.GetNodes("MODULE")[0].GetValue("tgt")=="BDPP.MeshArmor_2","strut points at the joined mesh"); }
+  foreach(bool verts in new[]{true,false}) try { var s=small(); CraftConvert.Convert(s,Panels(s),true,false,m=>true,verts?5:1024,verts?32:1); Check(false,"too big is refused"); } catch(ConvertException e){ Check(true,"refused: "+e.Message); }
   // a mesh panel, a BDArmory panel and a freeform one (with a notch) welded together
   { Func<string,string,string,string> own=(name,armor,rest)=>"MODULE\n{\nname = HitpointTracker\nArmor = "+armor+"\nArmorTypeNum = 2\n}\nMODULE\n{\nname = "+name+"\n"+rest+"}\n";
    Func<ConfigNode> mixed=()=>Load((Part("pod_1","0,5,0","0,0,0,1","0","BD.PanelArmor_2","","")
@@ -87,7 +93,7 @@ static class ConvertTest {
    var notched=new ArmorShape{id="BDPP.ProcArmorPanel_4",kind="20 2",verts=MeshGeometry.ParseVerts("-1,0,-1;1,0,-1;1,0,1;0,0,0;-1,0,1"),faces=OneFace(5)};
    shapes.Add(box); shapes.Add(notched);
    var want=new List<Vector3>(); foreach(var sh in shapes) foreach(var p in c.GetNodes("PART")) if(p.GetValue("part")==sh.id) foreach(var x in sh.verts) want.Add(P(p)+R(p)*x);
-   var res=CraftConvert.Convert(c,shapes,true,m=>m!="ModuleBDProcArmorPanel"&&m!="BDAdjustableArmor",1024,32); var by=new Dictionary<string,ConfigNode>(); foreach(var p in c.GetNodes("PART")) by[p.GetValue("part")]=p;
+   var res=CraftConvert.Convert(c,shapes,true,false,m=>m!="ModuleBDProcArmorPanel"&&m!="BDAdjustableArmor",1024,32); var by=new Dictionary<string,ConfigNode>(); foreach(var p in c.GetNodes("PART")) by[p.GetValue("part")]=p;
    Check(res.panels==3&&res.meshes==1&&by.Count==5,"mixed: 3 panels into 1, "+by.Count+" parts left");
    var w=by["BDPP.MeshArmor_2"]; int own1=0; foreach(var m in w.GetNodes("MODULE")) if(m.GetValue("name")=="ModuleBDMeshArmor") own1++;
    var mm=Module(w,"ModuleBDMeshArmor"); var vs=MeshGeometry.ParseVerts(mm.GetValue("meshVerts")); var fs=MeshGeometry.ParseFaces(mm.GetValue("meshFaces"),vs.Count);
@@ -100,6 +106,6 @@ static class ConvertTest {
   // clicking: the nearest triangle, from either side
   { var tv=MeshGeometry.ParseVerts("0,0,0;1,0,0;0,0,1;0,-1,0;1,-1,0;0,-1,1"); var tt=new List<int>{3,4,5,0,1,2}; float d=float.MaxValue; int hit=MeshGeometry.RayHit(tv,tt,new Vector3(.2f,2,.2f),new Vector3(0,-1,0),ref d); Check(hit==1&&Math.Abs(d-2)<1e-5,"click hits the nearest triangle");
    d=float.MaxValue; hit=MeshGeometry.RayHit(tv,tt,new Vector3(.2f,-3,.2f),new Vector3(0,1,0),ref d); Check(hit==0&&Math.Abs(d-2)<1e-5,"and from behind"); d=1; Check(MeshGeometry.RayHit(tv,tt,new Vector3(.2f,2,.2f),new Vector3(0,-1,0),ref d)<0,"not beyond something nearer"); }
-  foreach(var a in args){ var lines=File.ReadAllLines(a); foreach(bool join in new[]{true,false}) Whole(Path.GetFileName(a),()=>Load(lines),join); }
+  foreach(var a in args){ var lines=File.ReadAllLines(a); foreach(bool join in new[]{true,false}) Whole(Path.GetFileName(a),()=>Load(lines),join); Whole(Path.GetFileName(a),()=>Load(lines),true,true); }
   Console.WriteLine(fails==0?"ALL PASSED":fails+" FAILURES");
  }}

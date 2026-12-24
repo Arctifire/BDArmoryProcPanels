@@ -49,18 +49,24 @@ Joins armour panels into one mesh panel. Its button is next to Vertex, and its k
 with Stapler. It takes mesh, freeform and N-gon panels and BDArmory's own (adjustable, triangle and old fixed-size ones),
 in any mix.
 1. **Click** every panel you want. They light up orange. Click one again to take it out. **Select all on craft** takes every one.
-2. Press **Weld into one mesh panel** in the window.
+2. Press **Weld** in the window.
 
-* **Clicks include symmetry counterparts** is on at first, so both sides of a symmetry pair end up in the mesh. Turn it off
-  to weld one side only.
+* **Clicks include symmetry counterparts** is on at first, so both sides of a symmetry pair are selected. Turn it off to
+  weld one side only.
+* **Mirrored panels: one mesh per side** is on at first. Panels that are mirror images of each other go into two meshes, one
+  per side, which are each other's symmetry counterpart: moving or editing one does the same to the other. Panels without a
+  mirror image, such as ones on the centreline, go into a third mesh. With it off, everything goes into one mesh.
+* The two sides can't be linked with symmetry when the root part is itself in one of them, or the panels mirror across a
+  different direction than the root part's. They're still two meshes then, and a message says so.
+* Every welded mesh is attached to the craft's root part. If the root part is one of the panels, the mesh it's in is the new root.
 * Nothing moves: every corner stays where it was, and other parts stay attached. What was on a panel's attachment node is
   surface attached to the mesh instead, because mesh armour has no nodes.
 * Corners within 1 mm of each other become one vertex.
-* One mesh has one armour thickness and material, so panels that differ are welded into one mesh per combination. The mesh
+* One mesh has one armour thickness and material, so panels that differ are welded separately. The mesh
   takes the paint of the panel closest to the craft's root part.
 * **Merge angles** and **Hitbox** come from the mesh panel closest to the root, if there is one. A **Flat** hitbox becomes
   **Exact**, because it can't follow several panels.
-* The welded mesh has no symmetry counterpart. Panels on the other side that weren't welded stay, without symmetry.
+* Panels on the other side that weren't welded stay, without symmetry.
 * A mesh can have up to 1024 vertices and reach 32 m from its middle. If it would be bigger, nothing is changed.
 * **Turn into mesh panels, not joined** makes each selected panel a mesh panel of its own. These keep their symmetry, so
   counterparts always come along.
