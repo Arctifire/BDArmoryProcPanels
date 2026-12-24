@@ -14,7 +14,7 @@ namespace BDArmoryProcPanels
         // The cursor is over a window or KSP's own UI.
         public static bool OverUI
         {
-            get { return CursorOverWindow || PanelConverter.CursorOver || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()); }
+            get { return CursorOverWindow || WeldMode.CursorOver || (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()); }
         }
         public static string ButtonName { get { return Hidden ? "Show all draggers" : "Hide all draggers"; } }
     }

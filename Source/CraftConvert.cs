@@ -1,4 +1,4 @@
-// Turns flat panels in a saved craft into mesh armour, either one mesh each or joined.
+// Turns armour panels in a saved craft into mesh armour, either one mesh each or joined.
 // Works on the craft's ConfigNode only, so it can be tested outside KSP.
 
 using System;
@@ -10,22 +10,25 @@ namespace BDArmoryProcPanels
 {
     public class ConvertException : Exception { public ConvertException(string message) : base(message) { } }
 
-    public class FlatPanel
+    public class ArmorShape
     {
-        public string id;               // partname_craftID, as in the craft file
-        public string kind;             // panels are only joined with others of the same kind (thickness and material)
-        public List<Vector3> corners;   // outline of its middle plane, from its position and rotation, in metres
+        public string id;   // partname_craftID, as in the craft file
+        public string kind; // panels are only joined with others of the same kind (thickness and material)
+        // the middle of its plate, from its position and rotation, in metres
+        public List<Vector3> verts = new List<Vector3>();
+        public List<List<int>> faces = new List<List<int>>();
     }
 
     public class ConvertResult
     {
         public int panels, meshes;
-        public List<uint> partIds = new List<uint>(); // persistent ids of the meshes
     }
 
     public static class CraftConvert
     {
         public const string PartName = "BDPP.MeshArmor"; // as KSP writes it: _ in a part's name becomes a dot
+        const string MeshModuleName = "ModuleBDMeshArmor";
+        static readonly string[] MeshSettings = { "mergeAngles", "hitboxMode", "hitboxCount" };
         const float JoinDistance = 1e-3f; // corners this close (m) become one vertex when panels are joined
 
         class Item
@@ -36,14 +39,14 @@ namespace BDArmoryProcPanels
             public int depth;
             public Vector3 pos;
             public Quaternion rot;
-            public FlatPanel panel; // null for the other parts
+            public ArmorShape panel; // null for the other parts
             public Item into;       // the panel whose part takes this one's place (itself, unless joined)
             public Vector3 newPos;
             public List<Item> children = new List<Item>();
         }
 
         // hasModule: whether the mesh part has a module of that name. Others are left behind.
-        public static ConvertResult Convert(ConfigNode craft, List<FlatPanel> panels, bool join, Func<string, bool> hasModule, int maxVerts, float maxSize)
+        public static ConvertResult Convert(ConfigNode craft, List<ArmorShape> panels, bool join, Func<string, bool> hasModule, int maxVerts, float maxSize)
         {
             List<Item> items = Read(craft, panels);
             ConvertResult result = new ConvertResult();
@@ -55,17 +58,15 @@ namespace BDArmoryProcPanels
                 Item b = g.Key;
                 List<Vector3> verts = new List<Vector3>();
                 List<List<int>> faces = new List<List<int>>();
+                Item mesh = null; // the mesh panel closest to the root, whose settings the joined one takes
                 Quaternion back = Quaternion.Inverse(b.rot);
                 foreach (Item i in g.Value)
                 {
                     i.into = b;
-                    List<int> face = new List<int>();
-                    foreach (Vector3 c in i.panel.corners)
-                    {
-                        face.Add(verts.Count);
-                        verts.Add(back * (i.pos + i.rot * c - b.pos));
-                    }
-                    faces.Add(face);
+                    int first = verts.Count;
+                    foreach (Vector3 v in i.panel.verts) verts.Add(back * (i.pos + i.rot * v - b.pos));
+                    foreach (List<int> f in i.panel.faces) faces.Add(f.ConvertAll(k => k + first));
+                    if (MeshModule(i.node) != null && (mesh == null || i.depth < mesh.depth)) mesh = i;
                 }
                 if (g.Value.Count > 1)
                 {
@@ -79,10 +80,9 @@ namespace BDArmoryProcPanels
                     if (Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z))) > maxSize)
                         throw new ConvertException("joined, that's more than " + (maxSize * 2f).ToString("0.#", CultureInfo.InvariantCulture) + " m across. Select fewer panels.");
 
-                SetModules(b.node, verts, faces, hasModule);
+                SetModules(b.node, mesh != null ? MeshModule(mesh.node) : null, verts, faces, hasModule);
                 result.panels += g.Value.Count;
                 result.meshes++;
-                result.partIds.Add(uint.Parse(b.node.GetValue("persistentId"), CultureInfo.InvariantCulture));
             }
 
             foreach (Item i in items) if (i.into == null || i.into == i) Rewire(i);
@@ -96,10 +96,10 @@ namespace BDArmoryProcPanels
             return result;
         }
 
-        static List<Item> Read(ConfigNode craft, List<FlatPanel> panels)
+        static List<Item> Read(ConfigNode craft, List<ArmorShape> panels)
         {
-            Dictionary<string, FlatPanel> byId = new Dictionary<string, FlatPanel>();
-            foreach (FlatPanel p in panels) byId[p.id] = p;
+            Dictionary<string, ArmorShape> byId = new Dictionary<string, ArmorShape>();
+            foreach (ArmorShape p in panels) byId[p.id] = p;
             List<Item> items = new List<Item>();
             Dictionary<string, Item> all = new Dictionary<string, Item>();
             int found = 0;
@@ -161,14 +161,26 @@ namespace BDArmoryProcPanels
             return (lo + hi) * 0.5f;
         }
 
-        // Keeps the armour settings, paint and so on, with the mesh in place of BDArmory's size settings.
-        static void SetModules(ConfigNode part, List<Vector3> verts, List<List<int>> faces, Func<string, bool> hasModule)
+        static ConfigNode MeshModule(ConfigNode part)
+        {
+            foreach (ConfigNode m in part.GetNodes("MODULE")) if (m.GetValue("name") == MeshModuleName) return m;
+            return null;
+        }
+
+        // Keeps the armour settings, paint and so on, with the mesh in place of the panel's own shape.
+        static void SetModules(ConfigNode part, ConfigNode settings, List<Vector3> verts, List<List<int>> faces, Func<string, bool> hasModule)
         {
             ConfigNode mesh = new ConfigNode("MODULE");
-            mesh.AddValue("name", "ModuleBDMeshArmor");
+            mesh.AddValue("name", MeshModuleName);
             mesh.AddValue("isEnabled", "True");
             mesh.AddValue("meshVerts", MeshGeometry.FormatVerts(verts));
             mesh.AddValue("meshFaces", MeshGeometry.FormatFaces(faces));
+            foreach (string s in MeshSettings)
+            {
+                string v = settings != null ? settings.GetValue(s) : null;
+                if (v == "Flat") v = "Exact"; // one flat plate is no hitbox for several panels
+                if (v != null) mesh.AddValue(s, v);
+            }
             mesh.AddValue("stagingEnabled", "True");
 
             ConfigNode[] old = part.GetNodes("MODULE");
@@ -177,7 +189,7 @@ namespace BDArmoryProcPanels
             foreach (ConfigNode m in old)
             {
                 string name = m.GetValue("name");
-                if (hasModule(name)) part.AddNode(m);
+                if (name != MeshModuleName && hasModule(name)) part.AddNode(m);
                 if (name == "HitpointTracker") { part.AddNode(mesh); added = true; } // the same order as in the part's config
             }
             if (!added) part.AddNode(mesh);
@@ -234,8 +246,8 @@ namespace BDArmoryProcPanels
             HashSet<Item> joined = new HashSet<Item>(); // everything in a mesh made of several panels
             foreach (Item i in items) if (i.into != null && i.into != i) { joined.Add(i); joined.Add(i.into); }
             if (joined.Count == 0) return;
-            HashSet<string> joinedIds = new HashSet<string>();
-            foreach (Item i in joined) joinedIds.Add(i.id);
+            Dictionary<string, Item> byId = new Dictionary<string, Item>();
+            foreach (Item i in items) byId[i.id] = i;
 
             Item root = null;
             Dictionary<Item, List<Item>> children = new Dictionary<Item, List<Item>>();
@@ -255,7 +267,7 @@ namespace BDArmoryProcPanels
                 // one mesh made from both sides of a symmetry pair has no counterpart
                 string[] sym = i.node.GetValues("sym");
                 i.node.RemoveValues("sym");
-                if (!joined.Contains(i)) foreach (string s in sym) if (!joinedIds.Contains(s)) i.node.AddValue("sym", s);
+                foreach (string s in sym) if (StillSymmetric(i, s, byId, joined)) i.node.AddValue("sym", s);
             }
 
             // parents before their children, as KSP writes them
@@ -270,6 +282,20 @@ namespace BDArmoryProcPanels
                 craft.AddNode(i.node);
                 List<Item> c = children[i];
                 for (int k = c.Count - 1; k >= 0; k--) next.Push(c[k]);
+            }
+        }
+
+        // Counterparts are on the same part, or on counterparts. When only one side of a symmetry pair is joined, what's on
+        // the two sides isn't symmetric any more either.
+        static bool StillSymmetric(Item i, string counterpart, Dictionary<string, Item> byId, HashSet<Item> joined)
+        {
+            Item c;
+            if (!byId.TryGetValue(counterpart, out c)) return false;
+            while (true)
+            {
+                if (joined.Contains(i) || joined.Contains(c)) return i.into != null && i.into == c.into;
+                if (i.parent == c.parent || i.parent == null || c.parent == null) return true;
+                i = i.parent; c = c.parent;
             }
         }
 

@@ -270,17 +270,24 @@ namespace BDArmoryProcPanels
         public static int FaceAt(MeshData md, Vector3 origin, Vector3 dir, out float distance)
         {
             distance = float.MaxValue;
+            int i = RayHit(md.v, md.t, origin, dir, ref distance);
+            return i < 0 ? -1 : md.face[i];
+        }
+
+        // The triangle a ray hits first, from either side, if it's closer than distance. Otherwise -1.
+        public static int RayHit(IList<Vector3> verts, IList<int> tris, Vector3 origin, Vector3 dir, ref float distance)
+        {
             int found = -1;
-            for (int i = 0; i < md.face.Count; i++)
+            for (int i = 0; i < tris.Count / 3; i++)
             {
-                Vector3 a = md.v[md.t[i * 3]], e1 = md.v[md.t[i * 3 + 1]] - a, e2 = md.v[md.t[i * 3 + 2]] - a;
+                Vector3 a = verts[tris[i * 3]], e1 = verts[tris[i * 3 + 1]] - a, e2 = verts[tris[i * 3 + 2]] - a;
                 Vector3 p = Vector3.Cross(dir, e2);
                 float det = Vector3.Dot(e1, p);
                 if (det == 0) continue;
                 Vector3 s = origin - a, q = Vector3.Cross(s, e1);
                 float u = Vector3.Dot(s, p) / det, v = Vector3.Dot(dir, q) / det, d = Vector3.Dot(e2, q) / det;
                 if (u < 0 || v < 0 || u + v > 1 || d <= 0 || d >= distance) continue;
-                distance = d; found = md.face[i];
+                distance = d; found = i;
             }
             return found;
         }

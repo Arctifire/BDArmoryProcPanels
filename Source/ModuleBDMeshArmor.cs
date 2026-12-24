@@ -173,6 +173,13 @@ namespace BDArmoryProcPanels
             TargetToSelection();
         }
 
+        public void WorldShape(List<Vector3> v, List<List<int>> f)
+        {
+            Transform model = ModelRoot();
+            foreach (Vector3 p in verts) v.Add(model.TransformPoint(p));
+            foreach (List<int> face in faces) f.Add(new List<int>(face));
+        }
+
         public Bounds PlateBounds { get { return meshRenderer != null ? meshRenderer.bounds : new Bounds(part.transform.position, Vector3.zero); } }
 
         public bool Covers(Vector3 eye, Vector3 point)

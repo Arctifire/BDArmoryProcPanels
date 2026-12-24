@@ -32,6 +32,7 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
 * **Click** a freeform, N-gon or mesh panel to show its handles. **Shift-click** another one to edit both.
 * **1**, **2** and **3** choose what clicks select, like in Blender: vertices, edges or faces. Only that kind can be clicked.
   Switching keeps whatever is completely selected. KSP's own 1, 2 and 3 keys (Place, Move and Rotate) work again once you leave this mode.
+* BDArmory's own panels can't be edited. **Weld mode** turns them into mesh panels, which can.
 * Clicks never pick up, copy or place parts in this mode. Leave the mode to go back to building, which hides the handles.
 * **Edit shape** and **Edit mesh** in a panel's right-click menu do the same as clicking it, and switch to this mode.
 * **Angle snap** (the editor's own button, or **C**) turns vertex snapping on and off. With it on, a vertex you drag or add
@@ -43,21 +44,27 @@ the row, so it comes after Stapler's when Stapler is installed. The key is the n
   You can then click any vertex or edge on any of them, whatever is in front of it. Faces can't be clicked. While they're solid, vertices and edges behind
   any of these panels are hidden and can't be clicked. You can change the key in `Settings.cfg`.
 
-## Turning BDArmory's panels into mesh armour
-Works on BDArmory's own armour panels: the adjustable, right triangle and oblique triangle ones, and the old fixed-size ones.
-1. In Vertex mode, click a BDArmory panel. It lights up orange and a window opens.
-2. **Shift-click** more panels to add them, or selected ones to take them out. **Select all on craft** takes every one.
-   Symmetry counterparts always come along.
-3. Press **Join into one mesh panel**, or **Turn each into its own mesh panel**.
+## Weld mode
+Joins armour panels into one mesh panel. Its button is next to Vertex, and its key is the one after Vertex's: **6**, or **7**
+with Stapler. It takes mesh, freeform and N-gon panels and BDArmory's own (adjustable, triangle and old fixed-size ones),
+in any mix.
+1. **Click** every panel you want. They light up orange. Click one again to take it out. **Select all on craft** takes every one.
+2. Press **Weld into one mesh panel** in the window.
 
+* **Clicks include symmetry counterparts** is on at first, so both sides of a symmetry pair end up in the mesh. Turn it off
+  to weld one side only.
 * Nothing moves: every corner stays where it was, and other parts stay attached. What was on a panel's attachment node is
   surface attached to the mesh instead, because mesh armour has no nodes.
-* Thickness, material and paint are kept. One mesh has one thickness and material, so panels that differ are joined into
-  one mesh per combination. A joined mesh takes the paint of the panel closest to the craft's root part.
-* When joining, corners within 1 mm of each other become one vertex. The joined mesh has no symmetry counterpart. Panels
-  turned into a mesh each keep their symmetry.
-* A joined mesh can have up to 1024 vertices and reach 32 m from its middle. If it would be bigger, nothing is changed.
-* **Ctrl+Z** brings the BDArmory panels back.
+* Corners within 1 mm of each other become one vertex.
+* One mesh has one armour thickness and material, so panels that differ are welded into one mesh per combination. The mesh
+  takes the paint of the panel closest to the craft's root part.
+* **Merge angles** and **Hitbox** come from the mesh panel closest to the root, if there is one. A **Flat** hitbox becomes
+  **Exact**, because it can't follow several panels.
+* The welded mesh has no symmetry counterpart. Panels on the other side that weren't welded stay, without symmetry.
+* A mesh can have up to 1024 vertices and reach 32 m from its middle. If it would be bigger, nothing is changed.
+* **Turn into mesh panels, not joined** makes each selected panel a mesh panel of its own. These keep their symmetry, so
+  counterparts always come along.
+* **Ctrl+Z** brings the panels back.
 
 ## Editing the flat panels
 Click the panel in Vertex mode:

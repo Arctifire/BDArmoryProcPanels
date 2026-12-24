@@ -202,6 +202,19 @@ namespace BDArmoryProcPanels
             return handle < corners ? new[] { handle } : new[] { handle - corners, (handle - corners + 1) % corners };
         }
 
+        public void WorldShape(List<Vector3> v, List<List<int>> f)
+        {
+            if (lastOutline == null) return;
+            Transform model = ModelRoot();
+            List<int> face = new List<int>();
+            foreach (Vector2 p in lastOutline)
+            {
+                face.Add(v.Count);
+                v.Add(model.TransformPoint(new Vector3(p.x, (lastY0 + lastY1) * 0.5f, p.y)));
+            }
+            f.Add(face);
+        }
+
         public Bounds PlateBounds { get { return meshRenderer != null ? meshRenderer.bounds : new Bounds(part.transform.position, Vector3.zero); } }
 
         Occlusion occlusion;

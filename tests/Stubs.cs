@@ -254,4 +254,4 @@ namespace BDArmoryProcPanels
         public int Pick(UnityEngine.Vector2 m, UnityEngine.Camera c, float px) { return None; } public void Colour(int hot, bool drag) { }
     }
 }
-namespace BDArmoryProcPanels { public static class PanelConverter { public static bool CursorOver { get { return false; } } } }
+namespace BDArmoryProcPanels { public static class WeldMode { public static bool CursorOver { get { return false; } } } }
